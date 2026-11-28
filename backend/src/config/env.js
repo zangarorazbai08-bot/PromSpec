@@ -20,7 +20,8 @@ const env = {
   port: Number(process.env.PORT) || 5000,
   clientUrls: (process.env.CLIENT_URL || 'http://localhost:5173')
     .split(',')
-    .concat('https://promspec.netlify.app').map((item) => item.trim())
+    .concat('https://promspec.netlify.app', 'https://stroy-app-kz-2b2d901.netlify.app')
+    .map((item) => item.trim())
     .filter(Boolean),
   cookieName: process.env.COOKIE_NAME || 'staynest_token',
   jwtSecret: process.env.JWT_SECRET || 'replace-this-secret',
