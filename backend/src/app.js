@@ -10,6 +10,8 @@ import inventoryRoutes from './routes/inventoryRoutes.js';
 import requestRoutes from './routes/requestRoutes.js';
 import { errorHandler, notFound } from './middlewares/errorMiddleware.js';
 import statsRoutes from './routes/statsRoutes.js';
+import workspaceRoutes from './routes/workspaceRoutes.js';
+import catalogRoutes from './routes/catalogRoutes.js';
 
 const app = express();
 
@@ -17,6 +19,10 @@ app.set('trust proxy', 1);
 app.use(
   cors({
     origin(origin, callback) {
+      if (env.isProduction) {
+        if (!origin || env.clientUrls.includes(origin)) return callback(null, true);
+        return callback(Object.assign(new Error('Origin is not configured for this application.'), { status: 403 }));
+      }
       // Allow: no origin (mobile apps, curl), localhost, known URLs
       if (
         !origin || 
@@ -42,7 +48,7 @@ app.use(cookieParser());
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
-    app: 'Prom Spec Stroy ERP'
+    app: 'Stroy APP'
   });
 });
 
@@ -53,6 +59,8 @@ app.use('/api/projects', projectRoutes);
 app.use('/api/inventory', inventoryRoutes);
 app.use('/api/requests', requestRoutes);
 app.use('/api/dashboard', statsRoutes);
+app.use('/api/workspace', workspaceRoutes);
+app.use('/api/catalog', catalogRoutes);
 
 
 app.use(notFound);

@@ -75,7 +75,7 @@ export default function DashboardPage({ session, notify }) {
         <div>
           <h1 className="page-title">{greeting()}, {(user?.fullName || '').split(' ')[0]}!</h1>
           <p className="page-subtitle">
-            {isDirector ? 'Бас Директор — Жалпы аналитика мен есептер' : 'Prom Spec Stroy — Қойма басқару жүйесі'}
+            {isDirector ? 'Бас Директор — Жалпы аналитика мен есептер' : 'Stroy APP — Қойма басқару жүйесі'}
           </p>
         </div>
         <div className="role-badge" style={{ background: ROLE_COLORS[user?.role] }}>

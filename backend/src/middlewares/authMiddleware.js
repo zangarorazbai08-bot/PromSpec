@@ -23,7 +23,7 @@ export const protect = async (req, res, next) => {
     const decoded = jwt.verify(token, JWT_SECRET);
 
     const result = await pool.query(
-      'SELECT id, full_name, email, role, is_approved FROM users WHERE id = $1',
+      'SELECT id, full_name, email, role, is_approved, ai_enabled, project_ids FROM users WHERE id = $1',
       [decoded.id]
     );
 
@@ -41,7 +41,9 @@ export const protect = async (req, res, next) => {
       id: user.id,
       fullName: user.full_name,
       email: user.email,
-      role: user.role
+      role: user.role,
+      aiEnabled: user.ai_enabled,
+      projectIds: user.project_ids
     };
 
     next();
@@ -57,4 +59,11 @@ export const authorize = (...roles) => {
     }
     next();
   };
+};
+
+export const authorizeAssistant = (req, res, next) => {
+  if (req.user.role !== 'general_director' && !(req.user.role === 'director' && req.user.aiEnabled)) {
+    return res.status(403).json({ message: 'AI көмекшіге қолжетімділікті админ береді.' });
+  }
+  next();
 };

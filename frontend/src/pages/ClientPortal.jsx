@@ -586,7 +586,7 @@ export default function ClientPortal({ user, onLogout, theme, toggleTheme, notif
             <Logo width={28} height={28} hideText={true} style={{ backgroundColor: 'transparent' }} pillarColor="#ffffff" />
           </div>
           <div>
-            <h1 className="brand-main">PROM SPEC STROY</h1>
+            <h1 className="brand-main">Stroy APP</h1>
             <span className="brand-sub">PREMIUM CLIENT PLATFORM</span>
           </div>
         </div>
@@ -638,7 +638,7 @@ export default function ClientPortal({ user, onLogout, theme, toggleTheme, notif
           <span className="promo-badge"><Sparkles size={14} /> Өзіңізге лайықты пәтер мен сәнді фасадты таңдаңыз</span>
           <h2>Тұрғын үйлер сату және премиум қаптамалар</h2>
           <p>
-            Prom Spec Stroy — біз тек үй салмаймыз, біз жайлылық пен сұлулықты қалыптастырамыз. 
+            Stroy APP — біз тек үй салмаймыз, біз жайлылық пен сұлулықты қалыптастырамыз.
             Қазақстанның ірі қалаларындағы ең сапалы тұрғын үй кешендері мен ғимараттарды 
             сыртқы сәнді қаптауға арналған фасадтық шешімдер бір жерде.
           </p>
@@ -961,7 +961,7 @@ export default function ClientPortal({ user, onLogout, theme, toggleTheme, notif
       <footer className="client-footer">
         <div className="footer-top-row">
           <div>
-            <h3>PROM SPEC STROY</h3>
+            <h3>Stroy APP</h3>
             <p>Сапалы құрылыс және сәнді сәулет орталығы.</p>
           </div>
           <div className="footer-links">
@@ -985,7 +985,7 @@ export default function ClientPortal({ user, onLogout, theme, toggleTheme, notif
           </div>
         </div>
         <div className="footer-bottom-row">
-          <p>© 2026 Prom Spec Stroy. Барлық құқықтар қорғалған. Бағдарламаның премиум клиеттер нұсқасы.</p>
+          <p>© 2026 Stroy APP. Барлық құқықтар қорғалған. Бағдарламаның премиум клиеттер нұсқасы.</p>
         </div>
       </footer>
 

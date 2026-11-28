@@ -11,8 +11,28 @@ export const getUsers = async (req, res, next) => {
 
 export const approveUser = async (req, res, next) => {
   try {
-    const user = await userService.approveUser(req.params.id);
+    const user = await userService.approveUser(req.params.id, req.body, req.user.id);
     res.json({ user });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Admin creates an employee directly (no self-registration)
+export const createEmployee = async (req, res, next) => {
+  try {
+    const user = await userService.createEmployee(req.body);
+    res.status(201).json({ user, message: 'Қызметкер сәтті тіркелді' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Admin deletes a user
+export const deleteUser = async (req, res, next) => {
+  try {
+    await userService.deleteUser(req.params.id);
+    res.json({ success: true, message: 'Пайдаланушы жойылды' });
   } catch (error) {
     next(error);
   }

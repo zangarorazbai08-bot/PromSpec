@@ -156,9 +156,8 @@ export default function AuthPage({ onAuthSuccess, notify }) {
       <div className="auth-hero">
         <Logo width={90} height={90} style={{ filter: 'drop-shadow(0 8px 24px rgba(0,0,0,0.6))' }} />
         <h1 className="auth-hero-title">
-          <span>PROM</span>
-          <span style={{ color: '#e8a87c' }}>SPEC</span>
-          <span>STROY</span>
+          <span>Stroy</span>
+          <span style={{ color: '#e8a87c' }}> APP</span>
         </h1>
         <p className="auth-hero-sub">Қазақстанның жетекші құрылыс компаниясының<br />корпоративті қойма басқару жүйесі</p>
         <div className="auth-hero-badges">

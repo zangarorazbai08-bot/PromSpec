@@ -10,7 +10,13 @@ router.put('/profile', userController.updateProfile);
 router.put('/profile/password', userController.updatePassword);
 
 // Only ADMIN can see all users and approve them
-router.get('/', authorize('admin', 'director'), userController.getUsers);
+router.get('/', authorize('admin', 'general_director', 'director'), userController.getUsers);
 router.patch('/:id/approve', authorize('admin'), userController.approveUser);
+
+// Admin creates employees directly (no self-registration)
+router.post('/create-employee', authorize('admin'), userController.createEmployee);
+
+// Admin deletes a user
+router.delete('/:id', authorize('admin'), userController.deleteUser);
 
 export default router;

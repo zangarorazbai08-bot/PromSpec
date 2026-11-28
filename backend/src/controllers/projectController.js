@@ -2,7 +2,8 @@ import { projectService } from '../services/projectService.js';
 
 export const getProjects = async (req, res, next) => {
   try {
-    const projects = await projectService.getProjects();
+    const rows = await projectService.getProjects();
+    const projects = req.user.projectIds == null ? rows : rows.filter(row => req.user.projectIds.includes(row.id));
     res.json({ projects });
   } catch (error) {
     next(error);

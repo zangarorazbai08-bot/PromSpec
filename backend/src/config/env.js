@@ -20,16 +20,16 @@ const env = {
   port: Number(process.env.PORT) || 5000,
   clientUrls: (process.env.CLIENT_URL || 'http://localhost:5173')
     .split(',')
-    .map((item) => item.trim())
+    .concat('https://promspec.netlify.app').map((item) => item.trim())
     .filter(Boolean),
   cookieName: process.env.COOKIE_NAME || 'staynest_token',
   jwtSecret: process.env.JWT_SECRET || 'replace-this-secret',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
-  appName: process.env.APP_NAME || 'StayNest',
-  emailFrom: process.env.EMAIL_FROM || 'StayNest <no-reply@staynest.local>',
+  appName: process.env.APP_NAME || 'Stroy APP',
+  emailFrom: process.env.EMAIL_FROM || 'Stroy APP <no-reply@localhost>',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
-  databaseUrl: '', // process.env.DATABASE_URL || '',
+  databaseUrl: process.env.DATABASE_URL?.trim() || '',
   db: {
     host: process.env.PGHOST || 'localhost',
     port: Number(process.env.PGPORT) || 5432,

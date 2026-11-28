@@ -1,6 +1,6 @@
 # Parity Checklist: Web vs. Mobile
 
-This document tracks the feature parity between the PromSpec web application and the Flutter mobile app.
+This document tracks the feature parity between the Stroy APP web application and the Flutter mobile app.
 
 | Web Page/Feature | Mobile Screen | Status |
 | --- | --- | --- |

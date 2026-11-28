@@ -4,9 +4,15 @@ services:
     env: node
     region: singapore
     plan: free
-    rootDir: backend
-    buildCommand: npm install
-    startCommand: npm start
+    buildCommand: npm ci --workspace backend
+    startCommand: npm start --workspace backend
+    healthCheckPath: /api/health
+    buildFilter:
+      paths:
+        - backend/**
+        - package.json
+        - package-lock.json
+        - render.yaml
     envVars:
       - key: NODE_ENV
         value: production
@@ -16,6 +22,8 @@ services:
         sync: false
       - key: JWT_SECRET
         sync: false
+      - key: GEMINI_API_KEY
+        sync: false
       - key: ADMIN_EMAIL
         value: admin@promspecstroy.kz
       - key: ADMIN_PASSWORD
@@ -23,4 +31,4 @@ services:
       - key: ADMIN_NAME
         value: Portal Admin
       - key: CLIENT_URL
-        value: "*"
+        sync: false

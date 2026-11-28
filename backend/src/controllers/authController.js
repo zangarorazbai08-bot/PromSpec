@@ -24,7 +24,9 @@ const sendTokenResponse = (user, statusCode, res) => {
     fullName: user.fullName || user.full_name,
     email: user.email,
     role: user.role,
-    is_approved: user.is_approved
+    is_approved: user.is_approved,
+    ai_enabled: user.ai_enabled ?? false,
+    department: user.department
   };
 
   res.status(statusCode).json({ user: safeUser, token });

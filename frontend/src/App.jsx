@@ -74,7 +74,7 @@ function Sidebar({ user, onLogout, theme, toggleTheme, collapsed, setCollapsed }
         <Logo width={collapsed ? 32 : 42} height={collapsed ? 32 : 42} />
         {!collapsed && (
           <div className="brand-text">
-            <strong>Prom Spec Stroy</strong>
+            <strong>Stroy APP</strong>
             <span>ERP Жүйесі</span>
           </div>
         )}

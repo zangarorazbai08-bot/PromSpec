@@ -2,9 +2,12 @@ import express from 'express';
 import * as c from '../controllers/requestController.js';
 import { protect, authorize } from '../middlewares/authMiddleware.js';
 import pool from '../db/pool.js';
+import { warehouseService } from '../services/warehouseService.js';
+import { requestService } from '../services/requestService.js';
+import asyncHandler from '../utils/asyncHandler.js';
 
 const router = express.Router();
-router.use(protect);
+router.use(protect, authorize('foreman', 'storekeeper', 'supplier', 'director', 'general_director', 'admin'));
 
 // Мобилка үшін оңайлатылған өтінімдер тізімі (flat format)
 router.get('/', async (req, res, next) => {
@@ -21,6 +24,10 @@ router.get('/', async (req, res, next) => {
         r.notes AS title,
         r.created_at,
         r.updated_at,
+        r.request_number,
+        r.waybill_required,
+        r.warehouse_id,
+        r.needed_at,
         p.name AS project_name,
         f.full_name AS foreman_name,
         COALESCE(r.notes, 'Өтінім #' || r.id) AS display_title,
@@ -50,6 +57,10 @@ router.get('/', async (req, res, next) => {
       params.push(userId);
     }
 
+    if (req.user.projectIds != null) {
+      query += ` AND r.project_id = ANY($${idx++}::integer[])`;
+      params.push(req.user.projectIds);
+    }
     if (status && status !== 'all') {
       query += ` AND r.status = $${idx++}`;
       params.push(status);
@@ -64,16 +75,36 @@ router.get('/', async (req, res, next) => {
   }
 });
 
+router.param('id', asyncHandler(async (req, res, next) => {
+  const id = req.params.id;
+  if (req.user.projectIds == null) return next();
+  const { rows } = await pool.query(
+    'SELECT id FROM material_requests WHERE id = $1 AND project_id = ANY($2::integer[])',
+    [id, req.user.projectIds]);
+  if (!rows.length) return res.status(404).json({ message: 'Өтінім табылмады.' });
+  next();
+}));
 router.get('/:id', c.getRequestById);
 
+router.post('/:id/accept', authorize('storekeeper', 'admin'), asyncHandler(async (req, res) => {
+  await warehouseService.accept(req.params.id, req.body.warehouse_id);
+  res.json({ request: await requestService.getById(req.params.id) });
+}));
+router.post('/:id/dispatches', authorize('storekeeper', 'admin'), asyncHandler(async (req, res) => {
+  const dispatch = await warehouseService.dispatch(req.params.id, req.body, req.user);
+  res.status(201).json({ dispatch });
+}));
+
 // Мобилкадан жаңа өтінім жасау (оңайлатылған)
-router.post('/simple', async (req, res, next) => {
+router.post('/simple', authorize('foreman', 'admin'), async (req, res, next) => {
   try {
     const { title, material_name, quantity, priority, notes } = req.body;
     const userId = req.user.id;
 
     // Бірінші белсенді жобаны алу
-    const projectRes = await pool.query("SELECT id FROM projects WHERE status='active' ORDER BY id LIMIT 1");
+    const projectRes = await pool.query(
+      "SELECT id FROM projects WHERE status='active' AND ($1::integer[] IS NULL OR id = ANY($1)) ORDER BY id LIMIT 1",
+      [req.user.projectIds]);
     if (!projectRes.rows.length) {
       return res.status(400).json({ message: 'Белсенді жоба жоқ' });
     }
@@ -124,7 +155,7 @@ router.post('/simple', async (req, res, next) => {
 });
 
 router.post('/', authorize('foreman', 'admin'), c.createRequest);
-router.patch('/:id/status', authorize('supplier', 'storekeeper', 'admin', 'director'), c.updateStatus);
+router.patch('/:id/status', authorize('supplier', 'storekeeper', 'admin', 'director', 'general_director'), c.updateStatus);
 router.post('/:id/issue', authorize('storekeeper', 'admin'), c.issueRequest);
 router.post('/:id/confirm', authorize('foreman'), c.confirmReceipt);
 

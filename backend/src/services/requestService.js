@@ -1,4 +1,5 @@
 import pool from '../db/pool.js';
+import { quantity } from './warehouseService.js';
 
 const BASE_SELECT = `
   SELECT 
@@ -14,8 +15,8 @@ const BASE_SELECT = `
   LEFT JOIN users sk ON r.storekeeper_id = sk.id
 `;
 
-const getItems = async (requestId) => {
-  const res = await pool.query(`
+const getItems = async (requestId, queryable = pool) => {
+  const res = await queryable.query(`
     SELECT i.*, m.name AS material_name, m.unit, m.color, m.category
     FROM material_request_items i
     JOIN materials m ON i.material_id = m.id
@@ -55,16 +56,28 @@ export const requestService = {
   },
 
   async createRequest(data, foremanId) {
-    const { project_id, notes, items, request_type = 'purchase' } = data;
+    const { project_id, notes, items, request_type = 'purchase', waybill_required = true, needed_at } = data;
+    if (needed_at != null && (!Number.isFinite(Date.parse(needed_at)) || !/(Z|[+-]\d{2}:\d{2})$/.test(needed_at))) {
+      throw { status: 400, message: 'Қажет күн мен уақыт белдеуін дұрыс енгізіңіз.' };
+    }
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
 
+      const { rowCount } = await client.query("SELECT id FROM projects WHERE id = $1 AND status = 'active'", [project_id]);
+      if (!rowCount) throw { status: 400, message: 'Белсенді нысанды таңдаңыз.' };
+
       // Validate items
-      if (!items || items.length === 0) throw { status: 400, message: 'Материалдар тізімі бос' };
+      if (!Array.isArray(items) || items.length === 0 || items.length > 200) {
+        throw { status: 400, message: '1–200 материал жолын енгізіңіз.' };
+      }
+      if (new Set(items.map(item => Number(item.material_id))).size !== items.length) {
+        throw { status: 400, message: 'Бір материалды бір жолға біріктіріңіз.' };
+      }
+      for (const item of items) quantity(item.quantity);
 
       // For issuance: check stock
-      if (request_type === 'issuance') {
+      if (request_type === 'issuance' && data.waybill_required === undefined) {
         for (const item of items) {
           const m = await client.query('SELECT current_quantity, name, unit FROM materials WHERE id = $1', [item.material_id]);
           if (!m.rows.length) throw { status: 400, message: 'Материал табылмады' };
@@ -75,10 +88,10 @@ export const requestService = {
       }
 
       const reqRes = await client.query(`
-        INSERT INTO material_requests (foreman_id, project_id, notes, status, request_type)
-        VALUES ($1, $2, $3, 'pending', $4)
+        INSERT INTO material_requests (foreman_id, project_id, notes, status, request_type, waybill_required, needed_at)
+        VALUES ($1, $2, $3, 'pending', $4, $5, $6)
         RETURNING *
-      `, [foremanId, project_id, notes, request_type]);
+      `, [foremanId, project_id, notes, request_type, waybill_required === true, needed_at || null]);
 
       const requestId = reqRes.rows[0].id;
 
@@ -89,8 +102,9 @@ export const requestService = {
         `, [requestId, item.material_id, item.quantity]);
       }
 
+      const { rows: [created] } = await client.query(BASE_SELECT + ' WHERE r.id = $1', [requestId]);
+      created.items = await getItems(requestId, client);
       await client.query('COMMIT');
-      const created = await requestService.getById(requestId);
       return created;
     } catch (err) {
       await client.query('ROLLBACK');
@@ -100,69 +114,31 @@ export const requestService = {
     }
   },
 
-  // Storekeeper issues materials → stock decreases → foreman must confirm
-  async issueRequest(id, storekeeperId) {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-
-      const req = await requestService.getById(id);
-      if (req.status !== 'approved' && req.status !== 'pending') {
-        throw { status: 400, message: 'Бұл заявканы беру мүмкін емес (статус: ' + req.status + ')' };
-      }
-
-      // Deduct from stock
-      for (const item of req.items) {
-        const mat = await client.query('SELECT current_quantity FROM materials WHERE id = $1', [item.material_id]);
-        if (parseFloat(mat.rows[0].current_quantity) < parseFloat(item.quantity)) {
-          throw { status: 400, message: `"${item.material_name}" — қоймада жетіспейді` };
-        }
-
-        await client.query(`
-          UPDATE materials SET current_quantity = current_quantity - $1, updated_at = NOW() WHERE id = $2
-        `, [item.quantity, item.material_id]);
-
-        await client.query(`
-          INSERT INTO inventory_transactions (material_id, user_id, type, quantity, reference_type, reference_id, notes)
-          VALUES ($1, $2, 'out', $3, 'issuance', $4, $5)
-        `, [item.material_id, storekeeperId, item.quantity, id, `Заявка ${req.request_number} бойынша берілді`]);
-      }
-
-      await client.query(`
-        UPDATE material_requests 
-        SET status = 'issued', storekeeper_id = $1, issued_at = NOW(), updated_at = NOW()
-        WHERE id = $2
-      `, [storekeeperId, id]);
-
-      await client.query('COMMIT');
-      return await requestService.getById(id);
-    } catch (err) {
-      await client.query('ROLLBACK');
-      throw err;
-    } finally {
-      client.release();
-    }
-  },
-
   // Foreman confirms receipt
-  async confirmReceipt(id, foremanId) {
+  async confirmReceipt(id, foremanId, notes) {
     const req = await requestService.getById(id);
     if (req.foreman_id !== foremanId) throw { status: 403, message: 'Бұл сіздің заявкаңыз емес' };
     if (req.status !== 'issued') throw { status: 400, message: 'Заявка әлі берілмеген' };
 
     await pool.query(`
       UPDATE material_requests
-      SET status = 'confirmed', foreman_confirmed = true, foreman_confirmed_at = NOW(), updated_at = NOW()
-      WHERE id = $1
-    `, [id]);
+      SET status = 'confirmed', foreman_confirmed = true, foreman_confirmed_at = NOW(), updated_at = NOW(), receipt_notes = $2
+      WHERE id = $1 AND status = 'issued'
+    `, [id, typeof notes === 'string' ? notes.trim().slice(0, 500) : null]);
 
     return await requestService.getById(id);
   },
 
-  async updateStatus(id, status, userId) {
-    await pool.query(`
+  async updateStatus(id, status) {
+    if (!['pending', 'processing', 'approved', 'rejected'].includes(status)) {
+      throw { status: 400, message: 'Бұл мәртебе қойма операциясымен ғана өзгереді.' };
+    }
+    const result = await pool.query(`
       UPDATE material_requests SET status = $1, updated_at = NOW() WHERE id = $2
+        AND status IN ('pending', 'processing', 'approved', 'rejected')
+        AND NOT EXISTS (SELECT 1 FROM material_dispatches WHERE request_id = $2)
     `, [status, id]);
+    if (!result.rowCount) throw { status: 409, message: 'Өтінімнің мәртебесін өзгерту мүмкін емес.' };
     return await requestService.getById(id);
   }
 };

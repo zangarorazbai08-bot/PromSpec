@@ -23,12 +23,7 @@ export default function Logo({ width = 120, height = 120, className = '', hideTe
       {/* Text Area */}
       {!hideText && (
         <>
-          {/* Line 1: PROM */}
-          <text x="15" y="170" fontFamily="'Space Grotesk', sans-serif" fontSize="30" fontWeight="800" fill="#000000">PRO</text>
-          <text x="82" y="170" fontFamily="'Space Grotesk', sans-serif" fontSize="30" fontWeight="800" fill="#913831">M</text>
-          
-          {/* Line 2: SPECSTROY */}
-          <text x="15" y="195" fontFamily="'Space Grotesk', sans-serif" fontSize="24" fontWeight="800" letterSpacing="1.5" fill="#000000">SPECSTROY</text>
+          <text x="15" y="187" fontFamily="'Space Grotesk', sans-serif" fontSize="28" fontWeight="800" fill="#000000">Stroy <tspan fill="#913831">APP</tspan></text>
         </>
       )}
     </svg>

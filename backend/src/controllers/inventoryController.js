@@ -32,11 +32,8 @@ export const addScannedProduct = async (req, res, next) => {
 
 export const scanImage = async (req, res, next) => {
   try {
-    const { image } = req.body;
-    if (!image) {
-      return res.status(400).json({ message: 'Сурет (image) міндетті түрде жіберілуі керек' });
-    }
-    const result = await imageProcessingService.analyzeImageBase64(image);
+    const { image, images, mode } = req.body;
+    const result = await imageProcessingService.analyzePhotos(images ?? [image], mode);
     res.json(result);
   } catch (error) {
     next(error);

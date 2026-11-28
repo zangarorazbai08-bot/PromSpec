@@ -3,7 +3,14 @@ import { hashPassword, comparePassword } from '../utils/password.js';
 
 export const authService = {
   async register(data) {
-    const { full_name, email, password, phone, role = 'storekeeper' } = data;
+    const full_name = typeof data.full_name === 'string' ? data.full_name.trim() : '';
+    const email = typeof data.email === 'string' ? data.email.trim().toLowerCase() : '';
+    const { password, phone } = data;
+    if (!full_name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+        typeof password !== 'string' || password.length < 6 || Buffer.byteLength(password) > 72) {
+      throw { status: 400, message: 'Аты-жөніңізді, email және жарамды құпиясөз енгізіңіз.' };
+    }
+    const role = !data.role || data.role === 'client' ? 'client' : 'worker';
     
     const existing = await pool.query('SELECT id FROM users WHERE email = $1', [email]);
     if (existing.rows.length) {
@@ -11,9 +18,7 @@ export const authService = {
     }
 
     const hashed = await hashPassword(password);
-    // Admins, directors, and clients are approved automatically,
-    // but storekeepers and foremen are false and require admin approval.
-    const isApproved = (role === 'admin' || role === 'director' || role === 'client') ? true : false;
+    const isApproved = role === 'client';
 
     const result = await pool.query(
       `
@@ -44,13 +49,15 @@ export const authService = {
       fullName: user.full_name,
       email: user.email,
       role: user.role,
-      is_approved: user.is_approved
+      is_approved: user.is_approved,
+      ai_enabled: user.ai_enabled,
+      department: user.department
     };
   },
 
   async getMe(id) {
     const result = await pool.query(
-      'SELECT id, full_name, email, phone, role, is_approved FROM users WHERE id = $1',
+      'SELECT id, full_name, email, phone, role, is_approved, ai_enabled, department FROM users WHERE id = $1',
       [id]
     );
     if (!result.rows[0]) throw { status: 404, message: 'Пайдаланушы табылмады' };
@@ -58,6 +65,10 @@ export const authService = {
   },
 
   async oauthMock(provider) {
+    if (process.env.NODE_ENV === 'production' || process.env.ENABLE_MOCK_SIGN_IN !== 'true') {
+      throw { status: 503, message: 'Email және құпиясөз арқылы кіріңіз.' };
+    }
+    if (!['google', 'apple'].includes(provider)) throw { status: 400, message: 'Кіру әдісі жарамсыз.' };
     const email = `mock_${provider}@example.com`;
     const fullName = `${provider.charAt(0).toUpperCase() + provider.slice(1)} User`;
     

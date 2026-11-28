@@ -19,7 +19,6 @@ const config = env.databaseUrl
         : false
     };
 
-console.log("DB Config:", { ...config, password: "***" });
 const pool = new Pool(config);
 
 pool.on('error', (error) => {

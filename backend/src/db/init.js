@@ -134,7 +134,7 @@ const ensureInitialUsers = async (client) => {
   // Admin
   const adminEmail = env.admin.email.toLowerCase();
   const existingAdmin = await client.query('SELECT id FROM users WHERE email=$1', [adminEmail]);
-  if (!existingAdmin.rows.length) {
+  if (!existingAdmin.rows.length && (!env.isProduction || process.env.ADMIN_PASSWORD)) {
     const ph = await hashPassword(env.admin.password);
     await client.query(
       `INSERT INTO users (full_name, email, password_hash, role, is_approved) VALUES ($1,$2,$3,'admin',true)`,
@@ -142,6 +142,8 @@ const ensureInitialUsers = async (client) => {
     );
     console.log(`✓ Әкімші тіркелді: ${adminEmail}`);
   }
+
+  if (env.isProduction) return null;
 
   // Director
   const directorEmail = (env.director?.email || 'director@promspec.local').toLowerCase();
@@ -229,19 +231,17 @@ export const initializeDatabase = async () => {
     await client.query('BEGIN');
 
     // Only drop leftover StayNest tables that don't belong to this app
-    // These only exist on first migration — safe to drop once
-    const legacyTables = ['booking_messages','bookings','reviews','favorites','property_images','properties','password_reset_codes'];
-    for (const t of legacyTables) {
-      await client.query(`DROP TABLE IF EXISTS ${t} CASCADE`);
-    }
-
-    // CREATE tables only if they don't exist — existing data is preserved
     await createTables(client);
 
     // Alter constraint to support client role in case table already exists
     await client.query(`
       ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
-      ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('admin', 'director', 'supplier', 'storekeeper', 'foreman', 'client'));
+      ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (
+        role IN ('admin', 'general_director', 'director', 'supplier', 'storekeeper', 'foreman', 'worker', 'client')
+      );
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS ai_enabled BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS department TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS project_ids INTEGER[];
     `);
 
     // Add unit_price to materials if missing
@@ -253,7 +253,117 @@ export const initializeDatabase = async () => {
     const storekeeperId = await ensureInitialUsers(client);
 
     // Seed demo data only if tables are empty
-    await seedData(client, storekeeperId);
+    if (!env.isProduction) await seedData(client, storekeeperId);
+    await client.query(`
+      ALTER TABLE material_requests ADD COLUMN IF NOT EXISTS waybill_required BOOLEAN NOT NULL DEFAULT true;
+      ALTER TABLE material_requests ADD COLUMN IF NOT EXISTS needed_at TIMESTAMPTZ;
+      ALTER TABLE material_request_items ADD COLUMN IF NOT EXISTS reserved_quantity NUMERIC(12, 2) NOT NULL DEFAULT 0;
+      CREATE TABLE IF NOT EXISTS housing_listings (
+        id SERIAL PRIMARY KEY, name TEXT NOT NULL, city TEXT NOT NULL, address TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '', image_url TEXT NOT NULL DEFAULT '', floorplan_url TEXT NOT NULL DEFAULT '',
+        price_from BIGINT NOT NULL, price_per_m2 BIGINT NOT NULL, completion_year INTEGER NOT NULL,
+        rooms INTEGER[] NOT NULL, published BOOLEAN NOT NULL DEFAULT false,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS housing_inquiries (
+        id SERIAL PRIMARY KEY, client_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        name TEXT NOT NULL, phone TEXT NOT NULL, topic TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS workspace_tasks (
+        id SERIAL PRIMARY KEY, author_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        assignee_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        author_name TEXT NOT NULL, author_role TEXT NOT NULL, assignee_name TEXT NOT NULL,
+        title TEXT NOT NULL, details TEXT NOT NULL, due_at TIMESTAMPTZ,
+        status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'in_progress', 'done')),
+        read_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS task_assignee_idx ON workspace_tasks (assignee_id, created_at);
+      CREATE TABLE IF NOT EXISTS workspace_notices (
+        id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        request_id INTEGER NOT NULL REFERENCES material_requests(id) ON DELETE CASCADE,
+        title TEXT NOT NULL, detail TEXT NOT NULL, read_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS notice_user_idx ON workspace_notices (user_id, created_at);
+      ALTER TABLE material_requests ADD COLUMN IF NOT EXISTS receipt_notes TEXT;
+      CREATE TABLE IF NOT EXISTS workspace_events (
+        id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        title TEXT NOT NULL, location TEXT NOT NULL DEFAULT '', starts_at TIMESTAMPTZ NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS event_user_idx ON workspace_events (user_id, starts_at);
+      CREATE TABLE IF NOT EXISTS workspace_calls (
+        id SERIAL PRIMARY KEY,
+        caller_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        callee_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        caller_name TEXT NOT NULL, callee_name TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'ringing' CHECK (state IN ('ringing', 'accepted', 'ended')),
+        caller_consent BOOLEAN NOT NULL DEFAULT false, callee_consent BOOLEAN NOT NULL DEFAULT false,
+        caller_transcript TEXT, callee_transcript TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS workspace_call_signals (
+        id SERIAL PRIMARY KEY, call_id INTEGER NOT NULL REFERENCES workspace_calls(id) ON DELETE CASCADE,
+        sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL, payload JSONB NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS call_signals_idx ON workspace_call_signals(call_id, id);
+      CREATE TABLE IF NOT EXISTS warehouses (
+        id SERIAL PRIMARY KEY,
+        name TEXT NOT NULL,
+        project_id INTEGER REFERENCES projects(id),
+        is_main BOOLEAN NOT NULL DEFAULT false
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS warehouses_main_idx ON warehouses (is_main) WHERE is_main;
+      CREATE UNIQUE INDEX IF NOT EXISTS warehouses_name_idx ON warehouses (LOWER(name));
+      INSERT INTO warehouses (name, is_main) VALUES ('Бас қойма', true) ON CONFLICT DO NOTHING;
+      ALTER TABLE material_requests ADD COLUMN IF NOT EXISTS warehouse_id INTEGER REFERENCES warehouses(id);
+      ALTER TABLE inventory_transactions ADD COLUMN IF NOT EXISTS warehouse_id INTEGER REFERENCES warehouses(id);
+      CREATE TABLE IF NOT EXISTS warehouse_balances (
+        warehouse_id INTEGER NOT NULL REFERENCES warehouses(id),
+        material_id INTEGER NOT NULL REFERENCES materials(id),
+        quantity NUMERIC(12, 2) NOT NULL CHECK (quantity >= 0),
+        PRIMARY KEY (warehouse_id, material_id)
+      );
+      CREATE TABLE IF NOT EXISTS warehouse_adjustments (
+        id SERIAL PRIMARY KEY,
+        operation_key UUID NOT NULL UNIQUE,
+        user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        source_id INTEGER NOT NULL REFERENCES warehouses(id),
+        destination_id INTEGER REFERENCES warehouses(id),
+        material_id INTEGER NOT NULL REFERENCES materials(id),
+        type TEXT NOT NULL CHECK (type IN ('transfer', 'return', 'count')),
+        notes TEXT NOT NULL,
+        result JSONB NOT NULL DEFAULT '{}',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS warehouse_receipts (
+        id SERIAL PRIMARY KEY,
+        operation_key UUID NOT NULL UNIQUE,
+        warehouse_id INTEGER NOT NULL REFERENCES warehouses(id),
+        user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        document_number TEXT,
+        supplier TEXT,
+        photos JSONB NOT NULL DEFAULT '[]',
+        result JSONB NOT NULL DEFAULT '[]',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS receipts_document_idx
+        ON warehouse_receipts (LOWER(supplier), LOWER(document_number))
+        WHERE document_number IS NOT NULL AND supplier IS NOT NULL;
+      CREATE TABLE IF NOT EXISTS material_dispatches (
+        id SERIAL PRIMARY KEY,
+        request_id INTEGER REFERENCES material_requests(id) ON DELETE SET NULL,
+        operation_key UUID NOT NULL UNIQUE,
+        storekeeper_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        snapshot JSONB NOT NULL DEFAULT '{}',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS dispatch_request_idx ON material_dispatches(request_id);
+      UPDATE material_request_items i SET issued_quantity = i.quantity
+        FROM material_requests r WHERE r.id = i.request_id AND r.status IN ('issued', 'confirmed')
+        AND i.issued_quantity = 0
+        AND NOT EXISTS (SELECT 1 FROM material_dispatches d WHERE d.request_id = r.id);
+    `);
 
     await client.query('COMMIT');
     console.log('✓ Мәліметтер базасы сәтті іске қосылды (деректер сақталды)');

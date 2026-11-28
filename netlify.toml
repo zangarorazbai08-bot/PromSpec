@@ -1,13 +1,8 @@
 [build]
-  base = "frontend"
-  publish = "dist"
-  command = "npm run build"
+  base = "."
+  publish = "frontend/stroy_app/build/web"
+  command = "bash scripts/build-netlify.sh"
 
 [build.environment]
-  NODE_VERSION = "20"
-  VITE_API_URL = "https://promspec-5ydr.onrender.com/api"
-
-[[redirects]]
-  from = "/*"
-  to = "/index.html"
-  status = 200
+  FLUTTER_VERSION = "3.47.4"
+  STROY_API_ORIGIN = "https://promspec-5ydr.onrender.com"

@@ -79,7 +79,7 @@ export function printWaybill(request) {
   <!-- Header -->
   <div class="header">
     <div class="company">
-      <div class="company-name">PRO<span>M</span> SPECSTROY</div>
+      <div class="company-name">Stroy <span>APP</span></div>
       <div class="company-sub">Құрылыс компаниясы | Строительная компания</div>
     </div>
     <div class="doc-info">
@@ -163,7 +163,7 @@ export function printWaybill(request) {
   </div>
 
   <div class="footer">
-    <span>Prom Spec Stroy ERP — ${dateStr}</span>
+    <span>Stroy APP — ${dateStr}</span>
     <span>Заявка № ${request.request_number} | Құжат жасалды: ${timeStr}</span>
   </div>
 </div>
