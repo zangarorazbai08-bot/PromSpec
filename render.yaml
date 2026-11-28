@@ -1,34 +1,16 @@
 services:
-  - type: web
-    name: prom-spec-backend
-    env: node
-    region: singapore
+  - name: PromSpec
+    type: web
+    runtime: node
+    region: frankfurt
     plan: free
-    buildCommand: npm ci --workspace backend
-    startCommand: npm start --workspace backend
+    branch: main
+    rootDir: backend
+    buildCommand: npm install; npm run build
+    startCommand: npm start
     healthCheckPath: /api/health
-    buildFilter:
-      paths:
-        - backend/**
-        - package.json
-        - package-lock.json
-        - render.yaml
     envVars:
-      - key: NODE_ENV
-        value: production
-      - key: PORT
-        value: 5000
       - key: DATABASE_URL
-        sync: false
-      - key: JWT_SECRET
-        sync: false
-      - key: GEMINI_API_KEY
-        sync: false
-      - key: ADMIN_EMAIL
-        value: admin@promspecstroy.kz
-      - key: ADMIN_PASSWORD
-        sync: false
-      - key: ADMIN_NAME
-        value: Portal Admin
-      - key: CLIENT_URL
-        sync: false
+        fromDatabase:
+          name: stroy-app-db
+          property: connectionString
