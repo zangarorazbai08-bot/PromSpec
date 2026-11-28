@@ -1,0 +1,2 @@
+/*
+  Content-Security-Policy: script-src 'self' 'unsafe-eval' https://www.gstatic.com https://unpkg.com; object-src 'none'; base-uri 'self'

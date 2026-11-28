@@ -19,4 +19,5 @@ fi
 cd frontend/stroy_app
 "$sdk/bin/flutter" --disable-analytics
 "$sdk/bin/flutter" build web --no-wasm-dry-run --dart-define=API_BASE_URL=/api
+cp web/_headers build/web/_headers
 printf '/api/* %s/api/:splat 200!\n/* /index.html 200\n' "$api_origin" > build/web/_redirects
