@@ -252,6 +252,30 @@ export const initializeDatabase = async () => {
     // Add admin/director only if they don't exist yet
     const storekeeperId = await ensureInitialUsers(client);
 
+    const adminResetPassword = process.env.ADMIN_RESET_PASSWORD;
+    const resetPasswordBytes = Buffer.byteLength(adminResetPassword || '');
+    if (env.isProduction && resetPasswordBytes >= 8 && resetPasswordBytes <= 72) {
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS applied_admin_password_resets (
+          reset_id TEXT PRIMARY KEY
+        )
+      `);
+      const reset = await client.query(`
+        INSERT INTO applied_admin_password_resets (reset_id) VALUES ('2026-11-28')
+        ON CONFLICT DO NOTHING RETURNING reset_id
+      `);
+      if (reset.rowCount === 1) {
+        const admin = await client.query(`
+          UPDATE users SET password_hash = $1, updated_at = NOW()
+          WHERE email = $2 AND role = 'admin'
+        `, [await hashPassword(adminResetPassword), env.admin.email.toLowerCase()]);
+        if (admin.rowCount !== 1) {
+          await client.query("DELETE FROM applied_admin_password_resets WHERE reset_id = '2026-11-28'");
+          console.warn('Administrator password reset skipped: configured administrator not found');
+        }
+      }
+    }
+
     // Seed demo data only if tables are empty
     if (!env.isProduction) await seedData(client, storekeeperId);
     await client.query(`
