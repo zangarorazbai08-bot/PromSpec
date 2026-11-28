@@ -146,6 +146,7 @@ class _StroyAppState extends State<StroyApp> {
               builder: (context, state) => WorkspaceScreen(
                 key: ValueKey(state.uri.queryParameters['tab']),
                 openAgenda: state.uri.queryParameters['tab'] == 'agenda',
+                openCalls: state.uri.queryParameters['tab'] == 'calls',
               ),
             ),
             GoRoute(
@@ -180,14 +181,21 @@ class _StroyAppState extends State<StroyApp> {
     );
   }
   ThemeData _theme(Brightness brightness) {
+    final dark = brightness == Brightness.dark;
     final scheme = ColorScheme.fromSeed(
       seedColor: const Color(0xFF176852), brightness: brightness,
+    ).copyWith(
+      surface: dark ? const Color(0xFF101819) : const Color(0xFFF6F8F6),
+      surfaceContainer: dark ? const Color(0xFF192524) : const Color(0xFFE8EFEB),
+      surfaceContainerLow: dark ? const Color(0xFF172121) : Colors.white,
     );
     final theme = ThemeData(colorScheme: scheme, useMaterial3: true);
     return theme.copyWith(
       scaffoldBackgroundColor: scheme.surface,
+      appBarTheme: AppBarTheme(backgroundColor: scheme.surface, centerTitle: false,
+        titleTextStyle: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700, color: scheme.onSurface)),
       navigationBarTheme: NavigationBarThemeData(
-        height: 64, backgroundColor: scheme.surfaceContainer,
+        height: 68, backgroundColor: scheme.surfaceContainer,
         indicatorColor: scheme.secondaryContainer,
       ),
       inputDecorationTheme: InputDecorationTheme(
@@ -197,7 +205,7 @@ class _StroyAppState extends State<StroyApp> {
       cardTheme: CardThemeData(
         color: scheme.surfaceContainerLow, elevation: 0,
         margin: const EdgeInsets.symmetric(vertical: 5),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: scheme.outlineVariant.withValues(alpha: .42))),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(minimumSize: const Size(0, 48),

@@ -11,11 +11,13 @@ import '../core/warehouse_fields.dart';
 import '../core/workspace.dart';
 import '../providers/auth_provider.dart';
 import 'workspace_call_screen.dart';
+import 'executive_meeting_screen.dart';
 
 class WorkspaceScreen extends StatefulWidget {
-  const WorkspaceScreen({super.key, this.openAgenda = false});
+  const WorkspaceScreen({super.key, this.openAgenda = false, this.openCalls = false});
 
   final bool openAgenda;
+  final bool openCalls;
 
   @override
   State<WorkspaceScreen> createState() => _WorkspaceScreenState();
@@ -39,6 +41,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   void initState() {
     super.initState();
     if (widget.openAgenda && _assistant) _tab = 1;
+    if (widget.openCalls && _assistant) _tab = 2;
     _load();
     if (_assistant) {
       _callHistoryTimer = Timer.periodic(
@@ -262,6 +265,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 onPressed: () => Navigator.pop(context, {
                   'callee_id': selected,
                   'consent': consent,
+                  'auto_tasks': consent,
                 }),
                 child: const Text('Қоңырау'),
               ),
@@ -284,6 +288,66 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     }
   }
 
+  Future<void> _groupCall() async {
+    final userId = _account?['id'] as int?;
+    if (userId == null) return;
+    final recording = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.groups_2_outlined),
+        title: const Text('Барлық директорларға қоңырау шалу'),
+        content: const Text('AI рұқсаты бар директорларға шақыру түседі. Жазбаға келіскендер ғана жазылатын жиналысқа қосылады. AI әр қатысушының өз тапсырмасын жеке жібереді.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Бас тарту')),
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Жазбасыз')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Жазбамен бастау')),
+        ],
+      ),
+    );
+    if (recording == null || !mounted) return;
+    try {
+      final response = await WorkspaceApi.post('meetings', {'recording': recording});
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(MaterialPageRoute(
+        builder: (_) => ExecutiveMeetingScreen(room: Map<String,dynamic>.from(response['room'] as Map), userId: userId),
+      ));
+      if (mounted) await _load();
+    } catch (error) {
+      if (mounted) _notice(displayError(error));
+    }
+  }
+
+  Future<void> _openPersonalInbox() async {
+    final accountId = _account?['id'];
+    if (accountId == null) return;
+    final documents = _tasks.where((task) => task['assignee_id'] == accountId &&
+        (task['call_id'] != null || task['meeting_id'] != null)).toList();
+    final task = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (sheetContext) => Column(mainAxisSize: MainAxisSize.min, children: [
+        Padding(padding: const EdgeInsets.fromLTRB(24,0,24,12), child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text('Жеке хабарламалар', style: Theme.of(sheetContext).textTheme.titleLarge),
+        )),
+        if (documents.isEmpty)
+          const ListTile(leading: Icon(Icons.inbox_outlined), title: Text('Қоңыраудан келген PDF тапсырмалар әзірге жоқ'))
+        else Flexible(child: ListView(shrinkWrap: true, children: [
+          for (final item in documents) ListTile(
+            leading: const Icon(Icons.picture_as_pdf_outlined),
+            title: Text('${item['title']}'),
+            subtitle: Text('${item['author_name']} · ${workspaceDate(item['created_at'])}'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.pop(sheetContext, item),
+          ),
+        ])),
+        const SizedBox(height: 12),
+      ]),
+    );
+    if (task != null && mounted) await _openTask(task);
+  }
+
   @override
   Widget build(BuildContext context) {
     final accountId = _account?['id'];
@@ -296,6 +360,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(_assistant ? 'Басшы көмекшісі' : 'Жұмыс кеңістігі'),
+        actions: [IconButton(
+          tooltip: 'Жеке хабарламалар',
+          onPressed: _openPersonalInbox,
+          icon: Badge(isLabelVisible: unread > 0, label: Text('$unread'), child: const Icon(Icons.forum_outlined)),
+        )],
       ),
       body: RefreshIndicator(
         onRefresh: _load,
@@ -441,14 +510,16 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 ),
             ],
             if (_tab == 2) ...[
-              Align(
-                alignment: Alignment.centerLeft,
-                child: FilledButton.icon(
-                  onPressed: _newCall,
-                  icon: const Icon(Icons.call_outlined),
-                  label: const Text('Жиналыс қоңырауын бастау'),
-                ),
-              ),
+              Card(child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Column(children: [
+                  ListTile(leading: const Icon(Icons.alarm_outlined), title: const Text('Еске салу қоңырауын жоспарлау'), trailing: const Icon(Icons.chevron_right), onTap: () => _composer(true)),
+                  const Divider(indent: 56, endIndent: 16, height: 1),
+                  ListTile(leading: const Icon(Icons.call_outlined), title: const Text('Директорға қоңырау шалу'), trailing: const Icon(Icons.chevron_right), onTap: _newCall),
+                  const Divider(indent: 56, endIndent: 16, height: 1),
+                  ListTile(leading: const Icon(Icons.groups_2_outlined), title: const Text('Барлығына қоңырау шалу'), trailing: const Icon(Icons.chevron_right), onTap: _groupCall),
+                ]),
+              )),
               if (!_loading && _calls.isEmpty)
                 const ListTile(
                   leading: Icon(Icons.history),
@@ -463,7 +534,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     ),
                     subtitle: Text([
                       workspaceDate(call['created_at']),
-                      if (call['draft_ready'] == true)
+                      if (call['delivered'] == true)
+                        'PDF тапсырма жіберілді'
+                      else if (call['draft_ready'] == true)
                         'AI жобасы дайын'
                       else if (call['transcripts_ready'] == true)
                         'Екі тараптың жазбасы өңделді'
@@ -521,6 +594,7 @@ class _WorkspaceComposerState extends State<WorkspaceComposer> {
   List<Map<String, dynamic>> _contacts = [];
   int? _recipient;
   DateTime? _date;
+  DateTime? _reminderAt;
   bool _busy = false;
   bool _listening = false;
   final _speech = SpeechToText();
@@ -614,29 +688,36 @@ class _WorkspaceComposerState extends State<WorkspaceComposer> {
     )?.toUtc();
   }
 
-  Future<void> _pickTime() async {
+  Future<void> _pickTime({bool reminder = false}) async {
     const zone = Duration(hours: 5);
+    final current = (reminder ? _reminderAt ?? _date : _date)?.add(zone);
     final day = await showDatePicker(
       context: context,
       firstDate: DateTime(2020),
-      initialDate: (_date ?? DateTime.now().toUtc()).add(zone),
+      initialDate: current ?? DateTime.now().toUtc().add(zone),
       lastDate: DateTime(2100),
     );
     if (day == null || !mounted) return;
     final time = await showTimePicker(
       context: context,
-      initialTime: const TimeOfDay(hour: 9, minute: 0),
+      initialTime: current == null ? const TimeOfDay(hour: 9, minute: 0) : TimeOfDay.fromDateTime(current),
     );
     if (time == null || !mounted) return;
-    setState(
-      () => _date = DateTime.utc(
+    final selected = DateTime.utc(
         day.year,
         day.month,
         day.day,
         time.hour,
         time.minute,
-      ).subtract(zone),
-    );
+      ).subtract(zone);
+    setState(() {
+      if (reminder) {
+        _reminderAt = selected;
+      } else {
+        _date = selected;
+        if (_reminderAt?.isAfter(selected) == true) _reminderAt = null;
+      }
+    });
   }
 
   Future<void> _save() => _run(() async {
@@ -647,6 +728,7 @@ class _WorkspaceComposerState extends State<WorkspaceComposer> {
         'title': _title.text,
         'location': _body.text,
         'starts_at': _date!.toIso8601String(),
+        'reminder_at': _reminderAt?.toIso8601String(),
       });
       if (mounted) {
         try {
@@ -806,13 +888,21 @@ class _WorkspaceComposerState extends State<WorkspaceComposer> {
                 ? 'Күн мен уақытты таңдау'
                 : '${workspaceDate(_date!.toIso8601String())} (UTC+5)',
           ),
-          onTap: _busy ? null : _pickTime,
+          onTap: _busy ? null : () => _pickTime(),
           trailing: _date == null || widget.agenda
               ? null
               : IconButton(
                   icon: const Icon(Icons.close),
                   onPressed: _busy ? null : () => setState(() => _date = null),
                 ),
+        ),
+        if (widget.agenda) ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.alarm_outlined),
+          title: const Text('Маған қоңырау шалатын уақыт'),
+          subtitle: Text(_reminderAt == null ? 'Әдетте жоспардан 15 минут бұрын' : '${workspaceDate(_reminderAt!.toIso8601String())} (UTC+5)'),
+          onTap: _busy ? null : () => _pickTime(reminder: true),
+          trailing: _reminderAt == null ? null : IconButton(tooltip: 'Арнайы уақытты тазарту', onPressed: _busy ? null : () => setState(() => _reminderAt = null), icon: const Icon(Icons.close)),
         ),
       ],
     ),

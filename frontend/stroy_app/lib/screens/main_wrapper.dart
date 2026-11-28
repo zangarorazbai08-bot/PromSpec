@@ -13,6 +13,7 @@ import '../core/workspace.dart';
 import '../providers/auth_provider.dart';
 import 'warehouse_receipt_screen.dart';
 import 'workspace_call_screen.dart';
+import 'executive_meeting_screen.dart';
 
 class MainWrapper extends StatefulWidget {
   const MainWrapper({super.key, required this.child});
@@ -100,6 +101,7 @@ class _MainWrapperState extends State<MainWrapper> with WidgetsBindingObserver {
           )
           .firstOrNull;
       if (incoming == null) {
+        if (await _checkIncomingMeeting(auth, account)) return;
         await _checkAgendaReminder(auth, account);
         return;
       }
@@ -154,6 +156,37 @@ class _MainWrapperState extends State<MainWrapper> with WidgetsBindingObserver {
     } finally {
       _polling = false;
     }
+  }
+
+  Future<bool> _checkIncomingMeeting(AuthProvider auth, Map<String, dynamic> account) async {
+    final response = await WorkspaceApi.get('meetings/incoming');
+    final room = response['room'];
+    if (room == null || !mounted || !_foreground || auth.isLocked || auth.user?['id'] != account['id']) return false;
+    final recording = room['recording'] == true;
+    unawaited(SystemSound.play(SystemSoundType.alert).catchError((Object _) {}));
+    final accept = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.groups_2_outlined),
+        title: const Text('Директорлар жиналысы'),
+        content: Text(recording
+            ? '${room['host_name']} шақырды. Қосылсаңыз, дауысыңыз жазылып, жеке тапсырма құжаттарын дайындау үшін AI қызметіне жіберіледі.'
+            : '${room['host_name']} жиналысқа шақырды.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Бас тарту')),
+          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: Text(recording ? 'Келісемін, қосылу' : 'Қосылу')),
+        ],
+      ),
+    );
+    if (!mounted || auth.isLocked || auth.user?['id'] != account['id']) return true;
+    await WorkspaceApi.patch('meetings/${room['id']}', {'action': accept == true ? 'join' : 'leave', 'consent': recording && accept == true});
+    if (accept == true && mounted) {
+      await Navigator.of(context, rootNavigator: true).push<void>(MaterialPageRoute(
+        builder: (_) => ExecutiveMeetingScreen(room: Map<String,dynamic>.from(room as Map), userId: account['id'] as int),
+      ));
+    }
+    return true;
   }
 
   Future<void> _checkAgendaReminder(

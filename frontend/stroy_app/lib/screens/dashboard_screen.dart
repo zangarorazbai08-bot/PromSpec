@@ -231,6 +231,28 @@ class _DashboardScreenState extends State<DashboardScreen>
 
                     if (_alerts.isNotEmpty) const SizedBox(height: 16),
 
+                    if (canUseAi || role == 'director') ...[
+                      _buildActionCard(
+                        icon: Icons.phone_in_talk_outlined,
+                        title: 'Қоңыраулар',
+                        subtitle: canUseAi
+                            ? 'Еске салу, жеке қоңырау және директорлар жиналысы'
+                            : 'Әкімшіден Stroy AI рұқсатын сұраңыз',
+                        isDark: isDark,
+                        textColor: textColor,
+                        onTap: () {
+                          if (canUseAi) {
+                            context.go('/workspace?tab=calls');
+                          } else {
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                              content: Text('Әкімші қызметкерлер тізімінде сізге Stroy AI рұқсатын қоса алады.'),
+                            ));
+                          }
+                        },
+                        gradient: const [Color(0xFF175B53), Color(0xFF103C3A)],
+                      ),
+                      const SizedBox(height: 16),
+                    ],
                     // ── Active Requests Card ──────────────────────────────────
                     _buildActiveRequestsCard(requestsCount, isDark),
                     const SizedBox(height: 16),

@@ -316,6 +316,7 @@ export const initializeDatabase = async () => {
       );
       CREATE INDEX IF NOT EXISTS event_user_idx ON workspace_events (user_id, starts_at);
       ALTER TABLE workspace_events ADD COLUMN IF NOT EXISTS reminder_dismissed_at TIMESTAMPTZ;
+      ALTER TABLE workspace_events ADD COLUMN IF NOT EXISTS reminder_at TIMESTAMPTZ;
       CREATE TABLE IF NOT EXISTS workspace_calls (
         id SERIAL PRIMARY KEY,
         caller_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -327,6 +328,31 @@ export const initializeDatabase = async () => {
         created_at TIMESTAMPTZ NOT NULL DEFAULT now()
       );
       ALTER TABLE workspace_calls ADD COLUMN IF NOT EXISTS task_draft JSONB;
+      ALTER TABLE workspace_calls ADD COLUMN IF NOT EXISTS auto_tasks BOOLEAN NOT NULL DEFAULT false;
+      ALTER TABLE workspace_calls ADD COLUMN IF NOT EXISTS caller_role TEXT;
+      ALTER TABLE workspace_tasks ADD COLUMN IF NOT EXISTS call_id INT REFERENCES workspace_calls(id) ON DELETE SET NULL;
+      CREATE UNIQUE INDEX IF NOT EXISTS workspace_one_task_per_call_recipient
+        ON workspace_tasks(call_id, assignee_id) WHERE call_id IS NOT NULL;
+      CREATE TABLE IF NOT EXISTS executive_meetings (
+        id SERIAL PRIMARY KEY, host_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        host_name TEXT NOT NULL, host_role TEXT NOT NULL, recording BOOLEAN NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(), ended_at TIMESTAMPTZ,
+        documents_at TIMESTAMPTZ
+      );
+      CREATE TABLE IF NOT EXISTS executive_meeting_members (
+        meeting_id INT NOT NULL REFERENCES executive_meetings(id) ON DELETE CASCADE,
+        user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        state TEXT NOT NULL DEFAULT 'invited', consent BOOLEAN NOT NULL DEFAULT false,
+        transcript TEXT, PRIMARY KEY (meeting_id, user_id)
+      );
+      CREATE TABLE IF NOT EXISTS executive_meeting_signals (
+        id SERIAL PRIMARY KEY, meeting_id INT NOT NULL REFERENCES executive_meetings(id) ON DELETE CASCADE,
+        sender_id INT NOT NULL, target_id INT NOT NULL, kind TEXT NOT NULL, payload JSONB NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS executive_meeting_signal_target ON executive_meeting_signals(meeting_id, target_id, id);
+      ALTER TABLE workspace_tasks ADD COLUMN IF NOT EXISTS meeting_id INT REFERENCES executive_meetings(id) ON DELETE SET NULL;
+      CREATE UNIQUE INDEX IF NOT EXISTS workspace_one_task_per_meeting_recipient
+        ON workspace_tasks(meeting_id, assignee_id) WHERE meeting_id IS NOT NULL;
       CREATE TABLE IF NOT EXISTS workspace_call_signals (
         id SERIAL PRIMARY KEY, call_id INTEGER NOT NULL REFERENCES workspace_calls(id) ON DELETE CASCADE,
         sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

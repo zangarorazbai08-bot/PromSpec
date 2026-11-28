@@ -18,7 +18,7 @@ class T {
       'en': 'Requests'
     },
     'nav_materials': {
-      'kk': 'Материалдар',
+      'kk': 'Қойма',
       'ru': 'Материалы',
       'en': 'Materials'
     },

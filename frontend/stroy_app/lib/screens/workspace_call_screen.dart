@@ -76,22 +76,7 @@ class _CallState extends State<WorkspaceCallScreen> {
       return;
     }
     _stream = stream;
-    const stun = String.fromEnvironment(
-      'STROY_STUN_URL',
-      defaultValue: 'stun:stun.l.google.com:19302',
-    );
-    const turn = String.fromEnvironment('STROY_TURN_URL');
-    final peer = await createPeerConnection({
-      'iceServers': [
-        {'urls': stun},
-        if (turn.isNotEmpty)
-          {
-            'urls': turn,
-            'username': const String.fromEnvironment('STROY_TURN_USERNAME'),
-            'credential': const String.fromEnvironment('STROY_TURN_CREDENTIAL'),
-          },
-      ],
-    });
+    final peer = await createPeerConnection(stroyIceConfiguration());
     if (!mounted || _ending) {
       await peer.close();
       await peer.dispose();

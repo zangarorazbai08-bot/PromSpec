@@ -91,6 +91,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final roleLabel = {
       'admin': T.get(context, 'role_admin'),
       'director': T.get(context, 'role_director'),
+      'general_director': 'Генералдық директор',
       'foreman': T.get(context, 'role_foreman'),
       'storekeeper': T.get(context, 'role_storekeeper'),
       'supplier': T.get(context, 'role_supplier'),
@@ -100,6 +101,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final roleIcon = {
       'admin': Icons.admin_panel_settings_rounded,
       'director': Icons.business_center_rounded,
+      'general_director': Icons.business_center_rounded,
       'foreman': Icons.engineering_rounded,
       'storekeeper': Icons.warehouse_rounded,
       'supplier': Icons.local_shipping_rounded,

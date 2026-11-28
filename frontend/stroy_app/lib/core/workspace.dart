@@ -15,6 +15,19 @@ bool canUseExecutiveAssistant(Map<String, dynamic>? account) =>
     account?['role'] == 'general_director' ||
     (account?['role'] == 'director' && account?['ai_enabled'] == true);
 
+Map<String, dynamic> stroyIceConfiguration() {
+  const stun = String.fromEnvironment('STROY_STUN_URL', defaultValue: 'stun:stun.l.google.com:19302');
+  const turn = String.fromEnvironment('STROY_TURN_URL');
+  return {'iceServers': [
+    {'urls': stun},
+    if (turn.isNotEmpty) {
+      'urls': turn,
+      'username': const String.fromEnvironment('STROY_TURN_USERNAME'),
+      'credential': const String.fromEnvironment('STROY_TURN_CREDENTIAL'),
+    },
+  ]};
+}
+
 class WorkspaceApi {
   static Future<dynamic> get(String path) => Api.request('/workspace/$path');
   static Future<dynamic> post(String path, Map<String, dynamic> body) =>
@@ -95,7 +108,8 @@ class AgendaNotifications {
     if (allowed == false) return false;
     final eventTime = DateTime.parse(event['starts_at'] as String).toUtc();
     final before = eventTime.subtract(const Duration(minutes: 15));
-    final time = before.isAfter(DateTime.now().toUtc()) ? before : eventTime;
+    final exact = DateTime.tryParse('${event['reminder_at']}')?.toUtc();
+    final time = exact ?? (before.isAfter(DateTime.now().toUtc()) ? before : eventTime);
     if (!time.isAfter(DateTime.now().toUtc())) return false;
     await _plugin.zonedSchedule(
       id: event['id'] as int,

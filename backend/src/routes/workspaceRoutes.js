@@ -4,6 +4,7 @@ import env from '../config/env.js';
 import pool from '../db/pool.js';
 import { protect, authorize, authorizeAssistant } from '../middlewares/authMiddleware.js';
 import asyncHandler from '../utils/asyncHandler.js';
+import { addExecutiveMeetingRoutes } from './executiveMeetings.js';
 
 const router = express.Router();
 const internal = ['admin', 'general_director', 'director', 'foreman', 'worker', 'storekeeper', 'supplier'];
@@ -84,9 +85,13 @@ router.post('/agenda', authorizeAssistant, run(async (req, res) => {
   const title = text(req.body.title);
   const at = isoDate(req.body.starts_at);
   if (!title || !at || Date.parse(at) <= Date.now()) throw fail(400, 'Атауын және алдағы уақытты көрсетіңіз.');
+  const reminderAt = isoDate(req.body.reminder_at);
+  if (reminderAt && (Date.parse(reminderAt) <= Date.now() || Date.parse(reminderAt) > Date.parse(at))) {
+    throw fail(400, 'Қоңырау уақыты қазірден кейін және жоспарланған істен кеш болмауы керек.');
+  }
   const { rows: [event] } = await pool.query(
-    'INSERT INTO workspace_events (user_id, title, location, starts_at) VALUES ($1,$2,$3,$4) RETURNING *',
-    [req.user.id, title, text(req.body.location), at]);
+    'INSERT INTO workspace_events (user_id, title, location, starts_at, reminder_at) VALUES ($1,$2,$3,$4,$5) RETURNING *',
+    [req.user.id, title, text(req.body.location), at, reminderAt]);
   res.status(201).json({ event });
 }));
 
@@ -94,7 +99,8 @@ router.get('/agenda/reminder', authorizeAssistant, run(async (req, res) => {
   const { rows: [event] } = await pool.query(
     `SELECT id, title, location, starts_at FROM workspace_events
      WHERE user_id = $1 AND reminder_dismissed_at IS NULL
-       AND starts_at BETWEEN now() - interval '5 minutes' AND now() + interval '15 minutes'
+       AND (reminder_at BETWEEN now() - interval '5 minutes' AND now()
+            OR reminder_at IS NULL AND starts_at BETWEEN now() - interval '5 minutes' AND now() + interval '15 minutes')
      ORDER BY starts_at LIMIT 1`, [req.user.id]);
   res.json({ event: event ?? null });
 }));
@@ -121,6 +127,8 @@ async function aiDraft(kind, source, audio) {
     'Now in UTC: ' + new Date().toISOString() + '.',
     kind === 'agenda' ? 'Extract a meeting, site visit or reminder with time and place.'
       : kind === 'transcript' ? 'Transcribe accurately. Return only what was spoken in transcript.'
+      : kind === 'meeting' ? 'Return {"assignments":[{"recipient_id":123,"title":"...","details":"...","due_at":null}]}. Use only the numeric participant IDs supplied. Merge each participant’s explicit assignments into one document. Apply explicit group-wide tasks to all attendees. Omit participants without a task. Never invent instructions.'
+      : kind === 'delegation' ? 'Extract only explicit tasks that the first speaker gave to the second speaker. Combine those tasks in details. If no explicit task was given, return empty title and details. Do not treat the second speaker’s suggestions as instructions.'
       : 'Summarize the meeting decisions and extract explicit assignments, quantities, owners and deadlines into details. Clearly mark missing owners or deadlines. Never invent a commitment.',
     source
   ].join('\n')}];
@@ -137,6 +145,12 @@ async function aiDraft(kind, source, audio) {
       config: { responseMimeType: 'application/json' }
     });
     const draft = JSON.parse(response.text);
+    if (kind === 'meeting') {
+      if (!Array.isArray(draft.assignments)) throw new Error('Invalid assignments');
+      return { assignments: draft.assignments.slice(0,100).map(item => ({
+        recipient_id: Number(item?.recipient_id), title: text(item?.title), details: text(item?.details, 8000), due_at: text(item?.due_at),
+      })).filter(item => Number.isSafeInteger(item.recipient_id) && item.title && item.details) };
+    }
     const result = {};
     for (const [key, value] of Object.entries(draft)) {
       if (['title', 'details', 'location', 'starts_at', 'due_at', 'transcript'].includes(key)) {
@@ -172,10 +186,11 @@ router.get('/calls', authorizeAssistant, run(async (req, res) => {
 
 router.post('/calls', authorizeAssistant, run(async (req, res) => {
   const { rows: [call] } = await pool.query(
-    "INSERT INTO workspace_calls (caller_id, caller_name, callee_id, callee_name, caller_consent) " +
-    "SELECT $1,$2,id,full_name,$4 FROM users WHERE id = $3 AND id <> $1 AND is_approved " +
+    "INSERT INTO workspace_calls (caller_id, caller_name, callee_id, callee_name, caller_consent, auto_tasks, caller_role) " +
+    "SELECT $1,$2,id,full_name,$4,$5,$6 FROM users WHERE id = $3 AND id <> $1 AND is_approved " +
     "AND (role = 'general_director' OR role = 'director' AND ai_enabled) RETURNING *",
-    [req.user.id, req.user.fullName, req.body.callee_id, req.body.consent === true]);
+    [req.user.id, req.user.fullName, req.body.callee_id, req.body.consent === true,
+      req.body.auto_tasks === true && req.body.consent === true, req.user.role]);
   if (!call) throw fail(404, 'Қоңырау шалатын басшы табылмады.');
   res.status(201).json({ call });
 }));
@@ -183,7 +198,8 @@ router.post('/calls', authorizeAssistant, run(async (req, res) => {
 router.get('/calls/history', authorizeAssistant, run(async (req, res) => {
   const { rows } = await pool.query(
     "SELECT id, caller_id, caller_name, callee_id, callee_name, state, caller_consent, callee_consent, created_at, " +
-    "task_draft IS NOT NULL AS draft_ready, (caller_transcript IS NOT NULL AND callee_transcript IS NOT NULL) AS transcripts_ready " +
+    "task_draft IS NOT NULL AS draft_ready, (caller_transcript IS NOT NULL AND callee_transcript IS NOT NULL) AS transcripts_ready, " +
+    "EXISTS (SELECT 1 FROM workspace_tasks t WHERE t.call_id = workspace_calls.id) AS delivered " +
     "FROM workspace_calls WHERE (caller_id = $1 OR callee_id = $1) AND state = 'ended' " +
     "AND created_at > now() - interval '30 days' ORDER BY id DESC LIMIT 30", [req.user.id]);
   res.json({ calls: rows });
@@ -233,17 +249,30 @@ router.post('/calls/:id/signals', authorizeAssistant, run(async (req, res) => {
 
 async function prepareCallDraft(call) {
   if (call.task_draft) return call.task_draft;
-  if (!call.caller_consent || !call.callee_consent || !call.caller_transcript || !call.callee_transcript) {
+  if (!call.caller_consent || !call.callee_consent || call.caller_transcript == null || call.callee_transcript == null) {
     throw fail(409, 'Тапсырма жобасы екі тараптың жазбасы өңделген соң дайын болады.');
   }
   const source = call.caller_name + ':\n' + call.caller_transcript + '\n' + call.callee_name + ':\n' + call.callee_transcript;
-  const draft = await aiDraft('task', source);
-  if (!draft.title || !draft.details) throw fail(422, 'Жазбадан тапсырма жобасы анықталмады.');
+  const draft = await aiDraft(call.auto_tasks ? 'delegation' : 'task', source);
+  if ((!draft.title || !draft.details) && !call.auto_tasks) throw fail(422, 'Жазбадан тапсырма жобасы анықталмады.');
   const { rows: [saved] } = await pool.query(
     'UPDATE workspace_calls SET task_draft = COALESCE(task_draft, $2::jsonb) WHERE id = $1 RETURNING task_draft',
     [call.id, JSON.stringify(draft)]);
   return saved.task_draft;
 }
+
+async function deliverCallTask(call, draft) {
+  if (!call.auto_tasks || !call.caller_role || !call.callee_id || !draft.title || !draft.details) return;
+  await pool.query(`INSERT INTO workspace_tasks
+    (author_id, author_name, author_role, assignee_id, assignee_name, title, details, due_at, call_id)
+    SELECT $1,$2,$3,id,full_name,$5,$6,$7,$8 FROM users WHERE id=$4 AND is_approved
+    ON CONFLICT (call_id, assignee_id) WHERE call_id IS NOT NULL DO NOTHING`,
+  [call.caller_id, call.caller_name, call.caller_role, call.callee_id,
+    draft.title, draft.details, validatedDueDate(draft.due_at), call.id]);
+}
+
+const validatedDueDate = (value) => value && Number.isFinite(Date.parse(value)) && /(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+  ? new Date(value).toISOString() : null;
 
 router.post('/calls/:id/transcript', authorizeAssistant, run(async (req, res) => {
   const call = await callFor(req.params.id, req.user);
@@ -251,16 +280,20 @@ router.post('/calls/:id/transcript', authorizeAssistant, run(async (req, res) =>
     throw fail(403, 'Жазба өңдеуге екі тараптың келісімі қажет.');
   }
   const column = call.caller_id === req.user.id ? 'caller_transcript' : 'callee_transcript';
-  if (call[column]) return res.json({ ok: true });
+  if (call[column] != null) {
+    if (call.caller_transcript != null && call.callee_transcript != null && call.auto_tasks) {
+      await deliverCallTask(call, await prepareCallDraft(call));
+    }
+    return res.json({ ok: true });
+  }
   const result = await aiDraft('transcript', '', req.body.audio);
   const transcript = text(result.transcript, 8000);
-  if (!transcript) throw fail(422, 'Аудиодағы сөз анықталмады.');
   const { rows: [updated] } = await pool.query(
     `UPDATE workspace_calls SET ${column} = $2 WHERE id = $1 AND ${column} IS NULL RETURNING *`,
     [call.id, transcript]);
-  if (updated?.caller_transcript && updated.callee_transcript) {
+  if (updated && updated.caller_transcript != null && updated.callee_transcript != null) {
     try {
-      await prepareCallDraft(updated);
+      await deliverCallTask(updated, await prepareCallDraft(updated));
     } catch (error) {
       console.error('Call draft was not saved:', error.name);
     }
@@ -270,7 +303,11 @@ router.post('/calls/:id/transcript', authorizeAssistant, run(async (req, res) =>
 
 router.post('/calls/:id/draft', authorizeAssistant, run(async (req, res) => {
   const call = await callFor(req.params.id, req.user);
-  res.json({ draft: await prepareCallDraft(call) });
+  const draft = await prepareCallDraft(call);
+  await deliverCallTask(call, draft);
+  res.json({ draft });
 }));
+
+addExecutiveMeetingRoutes(router, { authorizeAssistant, run, fail, text, aiDraft, validatedDueDate });
 
 export default router;
