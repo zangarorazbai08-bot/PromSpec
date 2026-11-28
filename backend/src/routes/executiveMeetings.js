@@ -46,7 +46,9 @@ export function addExecutiveMeetingRoutes(router, { authorizeAssistant, run, fai
       FROM executive_meeting_members p JOIN users u ON u.id=p.user_id
       WHERE p.meeting_id=$1 AND p.consent AND p.state IN ('joined','left') ORDER BY p.user_id`, [id]);
     if (members.length < 2 || members.some(person => person.transcript == null)) return;
-    const source = members.map(person => `${person.user_id} ${person.full_name}:\n${person.transcript}`).join('\n\n');
+    const source = members.map(person =>
+      `[${person.user_id === room.host_id ? 'meeting host' : 'director'}] ${person.user_id} ${person.full_name}:\n${person.transcript}`
+    ).join('\n\n');
     const drafts = await aiDraft('meeting', source);
     const recipients = members.filter(person => person.user_id !== room.host_id);
     const assignments = recipients.flatMap(person => {

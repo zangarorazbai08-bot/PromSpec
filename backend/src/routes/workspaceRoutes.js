@@ -127,7 +127,7 @@ async function aiDraft(kind, source, audio) {
     'Now in UTC: ' + new Date().toISOString() + '.',
     kind === 'agenda' ? 'Extract a meeting, site visit or reminder with time and place.'
       : kind === 'transcript' ? 'Transcribe accurately. Return only what was spoken in transcript.'
-      : kind === 'meeting' ? 'Return {"assignments":[{"recipient_id":123,"title":"...","details":"...","due_at":null}]}. Use only the numeric participant IDs supplied. Merge each participant’s explicit assignments into one document. Apply explicit group-wide tasks to all attendees. Omit participants without a task. Never invent instructions.'
+      : kind === 'meeting' ? 'Return {"assignments":[{"recipient_id":123,"title":"...","details":"...","due_at":null}]}. Extract only assignments made or explicitly confirmed by the meeting host. Use the numeric director IDs supplied. Merge each director’s tasks into one document. Apply explicit group-wide tasks to all participating directors. Omit directors without a task. Never invent instructions.'
       : kind === 'delegation' ? 'Extract only explicit tasks that the first speaker gave to the second speaker. Combine those tasks in details. If no explicit task was given, return empty title and details. Do not treat the second speaker’s suggestions as instructions.'
       : 'Summarize the meeting decisions and extract explicit assignments, quantities, owners and deadlines into details. Clearly mark missing owners or deadlines. Never invent a commitment.',
     source
