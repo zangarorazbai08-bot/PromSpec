@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -24,7 +26,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   List<Map<String, dynamic>> _notices = [];
   String? _error;
   bool _loading = true;
+  bool _refreshingCallHistory = false;
   int _tab = 0;
+  Timer? _callHistoryTimer;
 
   Map<String, dynamic>? get _account => context.read<AuthProvider>().user;
   bool get _assistant => canUseExecutiveAssistant(_account);
@@ -36,6 +40,31 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     super.initState();
     if (widget.openAgenda && _assistant) _tab = 1;
     _load();
+    if (_assistant) {
+      _callHistoryTimer = Timer.periodic(
+        const Duration(seconds: 12),
+        (_) => _refreshCallHistory(),
+      );
+    }
+  }
+
+  Future<void> _refreshCallHistory() async {
+    if (_tab != 2 || _loading || _refreshingCallHistory || !_assistant) return;
+    _refreshingCallHistory = true;
+    try {
+      final reply = await WorkspaceApi.get('calls/history');
+      if (mounted && !_loading) setState(() => _calls = records(reply['calls']));
+    } catch (error) {
+      debugPrint('Call history refresh: ${displayError(error)}');
+    } finally {
+      _refreshingCallHistory = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _callHistoryTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _load() async {
