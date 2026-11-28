@@ -11,6 +11,10 @@ import 'package:timezone/timezone.dart' as tz;
 
 import 'api.dart';
 
+bool canUseExecutiveAssistant(Map<String, dynamic>? account) =>
+    account?['role'] == 'general_director' ||
+    (account?['role'] == 'director' && account?['ai_enabled'] == true);
+
 class WorkspaceApi {
   static Future<dynamic> get(String path) => Api.request('/workspace/$path');
   static Future<dynamic> post(String path, Map<String, dynamic> body) =>
@@ -95,16 +99,22 @@ class AgendaNotifications {
     if (!time.isAfter(DateTime.now().toUtc())) return false;
     await _plugin.zonedSchedule(
       id: event['id'] as int,
-      title: event['title'] as String,
-      body: (event['location'] as String?)?.isNotEmpty == true
-          ? event['location'] as String
-          : 'Күнтізбедегі жоспар',
+      title: 'Stroy APP · Кездесу туралы қоңырау',
+      body: [
+        event['title'] as String,
+        if ((event['location'] as String?)?.isNotEmpty == true)
+          event['location'] as String,
+      ].join(' · '),
       scheduledDate: tz.TZDateTime.from(time, tz.UTC),
       notificationDetails: const NotificationDetails(
         android: AndroidNotificationDetails(
-          'stroy_agenda',
-          'Кесте мен кездесулер',
-          importance: Importance.high,
+          'stroy_agenda_calls',
+          'Кездесу туралы қоңыраулар',
+          importance: Importance.max,
+          priority: Priority.high,
+          category: AndroidNotificationCategory.call,
+          sound: UriAndroidNotificationSound('content://settings/system/ringtone'),
+          audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
         ),
         iOS: DarwinNotificationDetails(),
       ),

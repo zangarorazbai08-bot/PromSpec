@@ -143,7 +143,10 @@ class _StroyAppState extends State<StroyApp> {
             ),
             GoRoute(
               path: '/workspace',
-              builder: (context, state) => const WorkspaceScreen(),
+              builder: (context, state) => WorkspaceScreen(
+                key: ValueKey(state.uri.queryParameters['tab']),
+                openAgenda: state.uri.queryParameters['tab'] == 'agenda',
+              ),
             ),
             GoRoute(
               path: '/profile',

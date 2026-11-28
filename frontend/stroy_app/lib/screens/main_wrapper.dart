@@ -1,9 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
+import '../core/agenda_voice_stub.dart'
+    if (dart.library.js_interop) '../core/agenda_voice_web.dart';
 import '../core/translations.dart';
 import '../core/warehouse_fields.dart';
 import '../core/workspace.dart';
@@ -24,6 +27,7 @@ class _MainWrapperState extends State<MainWrapper> with WidgetsBindingObserver {
   bool _polling = false;
   bool _foreground = true;
   DateTime? _lastTaskCheck;
+  DateTime? _lastReminderCheck;
   int _unread = 0;
   final _seenCalls = <int>{};
 
@@ -72,11 +76,7 @@ class _MainWrapperState extends State<MainWrapper> with WidgetsBindingObserver {
             count + notices.where((notice) => notice['read_at'] == null).length;
         if (unread != _unread) setState(() => _unread = unread);
       }
-      final role = account['role'];
-      if (role != 'general_director' &&
-          !(role == 'director' && account['ai_enabled'] == true)) {
-        return;
-      }
+      if (!canUseExecutiveAssistant(account)) return;
       final calls = records((await WorkspaceApi.get('calls'))['calls']);
       if (!mounted ||
           auth.user?['id'] != account['id'] ||
@@ -99,7 +99,10 @@ class _MainWrapperState extends State<MainWrapper> with WidgetsBindingObserver {
                 !_seenCalls.contains(call['id']),
           )
           .firstOrNull;
-      if (incoming == null) return;
+      if (incoming == null) {
+        await _checkAgendaReminder(auth, account);
+        return;
+      }
       final id = incoming['id'] as int;
       _seenCalls.add(id);
       var consent = false;
@@ -116,7 +119,7 @@ class _MainWrapperState extends State<MainWrapper> with WidgetsBindingObserver {
                     contentPadding: EdgeInsets.zero,
                     title: const Text('AI тапсырмасы үшін жазуға келісемін'),
                     subtitle: const Text(
-                      'Екі тарап келіскенде ғана жазба өңделеді.',
+                      'Екі тарап келіскенде аудио мәтін мен құжат жобасын дайындау үшін AI қызметіне жіберіледі.',
                     ),
                     value: consent,
                     onChanged: (value) => update(() => consent = value),
@@ -150,6 +153,62 @@ class _MainWrapperState extends State<MainWrapper> with WidgetsBindingObserver {
       debugPrint('Workspace refresh: ${displayError(error)}');
     } finally {
       _polling = false;
+    }
+  }
+
+  Future<void> _checkAgendaReminder(
+    AuthProvider auth,
+    Map<String, dynamic> account,
+  ) async {
+    final now = DateTime.now();
+    if (_lastReminderCheck != null &&
+        now.difference(_lastReminderCheck!) < const Duration(seconds: 15)) {
+      return;
+    }
+    _lastReminderCheck = now;
+    final response = await WorkspaceApi.get('agenda/reminder');
+    final event = response['event'];
+    if (event == null || !mounted || !_foreground || auth.isLocked ||
+        auth.user?['id'] != account['id']) {
+      return;
+    }
+    final location = event['location'] as String;
+    final time = workspaceDate(event['starts_at']);
+    unawaited(SystemSound.play(SystemSoundType.alert).catchError((Object _) {}));
+    final openAgenda = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.ring_volume_outlined),
+        title: const Text('Кездесу туралы қоңырау'),
+        content: Text([
+          event['title'] as String,
+          time,
+          if (location.isNotEmpty) location,
+        ].join('\n')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Жабу'),
+          ),
+          FilledButton.icon(
+            onPressed: () {
+              speakAgendaReminder([
+                'Кездесуді еске саламын. ${event['title']}. Уақыты $time.',
+                if (location.isNotEmpty) 'Мекенжайы $location.',
+              ].join(' '));
+              Navigator.pop(dialogContext, true);
+            },
+            icon: const Icon(Icons.call),
+            label: const Text('Жауап беру'),
+          ),
+        ],
+      ),
+    );
+    if (openAgenda == null || !mounted || auth.user?['id'] != account['id']) return;
+    await WorkspaceApi.patch('agenda/${event['id']}/reminder', {});
+    if (openAgenda && mounted && !auth.isLocked && auth.user?['id'] == account['id']) {
+      context.go('/workspace?tab=agenda');
     }
   }
 
@@ -219,7 +278,7 @@ class _MainWrapperState extends State<MainWrapper> with WidgetsBindingObserver {
               label: Text('$_unread'),
               child: const Icon(Icons.task_alt),
             ),
-            label: 'Істер',
+            label: canUseExecutiveAssistant(user) ? 'Көмекші' : 'Істер',
           ),
           NavigationDestination(
             icon: const Icon(Icons.person_outline),

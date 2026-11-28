@@ -28,6 +28,7 @@ class _CallState extends State<WorkspaceCallScreen> {
   RTCPeerConnection? _peer;
   MediaStream? _stream;
   MediaRecorder? _recorder;
+  Future<void>? _startingRecording;
   Timer? _timer;
   int _cursor = 0;
   String? _recording;
@@ -114,7 +115,7 @@ class _CallState extends State<WorkspaceCallScreen> {
       if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
         setState(() => _label = 'Қоңырау жүріп жатыр');
         if (call['caller_consent'] == true && call['callee_consent'] == true) {
-          unawaited(_startRecording());
+          _startingRecording ??= _startRecording();
         }
       }
       if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
@@ -134,20 +135,29 @@ class _CallState extends State<WorkspaceCallScreen> {
   }
 
   Future<void> _startRecording() async {
-    if (_recorder != null || _ending || _muted) return;
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+    if (_recorder != null || _ending) return;
+    if (!kIsWeb && defaultTargetPlatform != TargetPlatform.android) {
       if (mounted) {
         setState(() => _error = 'Автоматты жазба Android-та қолжетімді.');
       }
       return;
     }
     try {
-      final path = await recordingPath(_id);
-      if (_ending || _muted) return;
+      final stream = _stream;
+      if (stream == null) return;
       final recorder = MediaRecorder();
+      if (kIsWeb) {
+        try {
+          recorder.startWeb(stream, mimeType: 'audio/webm');
+        } catch (_) {
+          recorder.startWeb(stream, mimeType: 'audio/mp4');
+        }
+      } else {
+        _recording = await recordingPath(_id);
+        if (_ending) return;
+        await recorder.start(_recording!, audioChannel: RecorderAudioChannel.INPUT);
+      }
       _recorder = recorder;
-      _recording = path;
-      await recorder.start(path, audioChannel: RecorderAudioChannel.INPUT);
       if (mounted && !_ending) setState(() {});
     } catch (error) {
       _recorder = null;
@@ -282,14 +292,21 @@ class _CallState extends State<WorkspaceCallScreen> {
     _ending = true;
     _timer?.cancel();
     if (mounted) setState(() => _label = 'Аяқталып жатыр…');
-    final path = _recording;
+    String? path;
+    Object? recordingError;
     try {
       try {
-        await _recorder?.stop();
+        await _startingRecording;
+        path = _recording;
+        final result = await _recorder?.stop().timeout(const Duration(seconds: 8));
+        if (kIsWeb && result is String) path = result;
+      } catch (error) {
+        recordingError = error;
       } finally {
         await _releaseMedia();
       }
       if (!remote) await WorkspaceApi.patch('calls/$_id', {'action': 'end'});
+      if (recordingError != null) throw recordingError;
       if (path != null) {
         if (mounted) setState(() => _label = 'Жазба мәтінге түсіріліп жатыр…');
         final audio = await readRecording(path);
@@ -354,7 +371,7 @@ class _CallState extends State<WorkspaceCallScreen> {
               Text(_label),
               if (_rendererInitialized && !_ending)
                 SizedBox(width: 1, height: 1, child: RTCVideoView(_renderer)),
-              if (_recording != null && !_ending)
+              if (_recorder != null && !_ending)
                 const Chip(
                   avatar: Icon(Icons.fiber_manual_record, color: Colors.red),
                   label: Text('AI жазбасы қосулы'),

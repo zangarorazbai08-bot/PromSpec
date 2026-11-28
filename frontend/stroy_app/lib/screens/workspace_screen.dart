@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:speech_to_text/speech_to_text.dart';
@@ -10,7 +11,9 @@ import '../providers/auth_provider.dart';
 import 'workspace_call_screen.dart';
 
 class WorkspaceScreen extends StatefulWidget {
-  const WorkspaceScreen({super.key});
+  const WorkspaceScreen({super.key, this.openAgenda = false});
+
+  final bool openAgenda;
 
   @override
   State<WorkspaceScreen> createState() => _WorkspaceScreenState();
@@ -24,15 +27,14 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
   int _tab = 0;
 
   Map<String, dynamic>? get _account => context.read<AuthProvider>().user;
-  bool get _assistant =>
-      _account?['role'] == 'general_director' ||
-      (_account?['role'] == 'director' && _account?['ai_enabled'] == true);
+  bool get _assistant => canUseExecutiveAssistant(_account);
   bool get _manager =>
       ['general_director', 'director', 'foreman'].contains(_account?['role']);
 
   @override
   void initState() {
     super.initState();
+    if (widget.openAgenda && _assistant) _tab = 1;
     _load();
   }
 
@@ -214,7 +216,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 SwitchListTile(
                   value: consent,
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('AI тапсырма жобасына келісемін'),
+                  title: const Text('Жиналысты жазып, AI құжат дайындауына келісемін'),
                   subtitle: const Text(
                     'Жазба екінші адам да келіскенде қосылады.',
                   ),
@@ -263,7 +265,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         .length;
     final color = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Жұмыс кеңістігі')),
+      appBar: AppBar(
+        title: Text(_assistant ? 'Басшы көмекшісі' : 'Жұмыс кеңістігі'),
+      ),
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
@@ -362,6 +366,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 ),
             ],
             if (_tab == 1) ...[
+              if (kIsWeb)
+                const ListTile(
+                  leading: Icon(Icons.notifications_outlined),
+                  title: Text('Еске салуды Android немесе iOS қолданбасында қосуға болады'),
+                ),
               Align(
                 alignment: Alignment.centerLeft,
                 child: FilledButton.icon(
@@ -383,7 +392,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     subtitle: Text(
                       '${workspaceDate(event['starts_at'])} · ${event['location']}',
                     ),
-                    trailing: IconButton(
+                    trailing: kIsWeb ? null : IconButton(
                       tooltip: 'Осы телефонға еске салу',
                       icon: const Icon(Icons.notifications_active_outlined),
                       onPressed: () async {
@@ -408,7 +417,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 child: FilledButton.icon(
                   onPressed: _newCall,
                   icon: const Icon(Icons.call_outlined),
-                  label: const Text('Қоңырау шалу'),
+                  label: const Text('Жиналыс қоңырауын бастау'),
                 ),
               ),
               if (!_loading && _calls.isEmpty)
@@ -423,13 +432,23 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                     title: Text(
                       '${call['caller_name']} · ${call['callee_name']}',
                     ),
-                    subtitle: Text(workspaceDate(call['created_at'])),
-                    trailing:
-                        call['caller_consent'] == true &&
-                            call['callee_consent'] == true
+                    subtitle: Text([
+                      workspaceDate(call['created_at']),
+                      if (call['draft_ready'] == true)
+                        'AI жобасы дайын'
+                      else if (call['transcripts_ready'] == true)
+                        'Екі тараптың жазбасы өңделді'
+                      else if (call['caller_consent'] == true && call['callee_consent'] == true)
+                        'Екі тараптың жазбасы күтілуде'
+                      else
+                        'Жазбасыз қоңырау',
+                    ].join(' · ')),
+                    trailing: call['transcripts_ready'] == true
                         ? IconButton(
                             icon: const Icon(Icons.auto_awesome_outlined),
-                            tooltip: 'Тапсырма жобасын дайындау',
+                            tooltip: call['draft_ready'] == true
+                                ? 'Тапсырма жобасын ашу'
+                                : 'Тапсырма жобасын дайындау',
                             onPressed: () => _composer(
                               false,
                               callId: call['id'] as int,
@@ -611,7 +630,7 @@ class _WorkspaceComposerState extends State<WorkspaceComposer> {
                 content: Text(
                   enabled
                       ? 'Кесте мен еске салу сақталды'
-                      : 'Кесте сақталды. Телефон еске салуы қосылмады.',
+                      : 'Кесте сақталды. Қосымша ашық кезде еске салу көрсетіледі.',
                 ),
               ),
             );

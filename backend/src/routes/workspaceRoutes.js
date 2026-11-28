@@ -90,6 +90,25 @@ router.post('/agenda', authorizeAssistant, run(async (req, res) => {
   res.status(201).json({ event });
 }));
 
+router.get('/agenda/reminder', authorizeAssistant, run(async (req, res) => {
+  const { rows: [event] } = await pool.query(
+    `SELECT id, title, location, starts_at FROM workspace_events
+     WHERE user_id = $1 AND reminder_dismissed_at IS NULL
+       AND starts_at BETWEEN now() - interval '5 minutes' AND now() + interval '15 minutes'
+     ORDER BY starts_at LIMIT 1`, [req.user.id]);
+  res.json({ event: event ?? null });
+}));
+
+router.patch('/agenda/:id/reminder', authorizeAssistant, run(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0 || id > 2147483647) throw fail(400, 'Кездесу нөмірі жарамсыз.');
+  await pool.query(
+    `UPDATE workspace_events SET reminder_dismissed_at = now()
+     WHERE user_id = $1 AND id = $2 AND reminder_dismissed_at IS NULL`,
+    [req.user.id, id]);
+  res.json({ ok: true });
+}));
+
 async function aiDraft(kind, source, audio) {
   if (!source && !audio) throw fail(400, 'Мәтін немесе аудио қосыңыз.');
   if (!env.geminiApiKey || env.geminiApiKey.startsWith('replace')) {
@@ -102,7 +121,7 @@ async function aiDraft(kind, source, audio) {
     'Now in UTC: ' + new Date().toISOString() + '.',
     kind === 'agenda' ? 'Extract a meeting, site visit or reminder with time and place.'
       : kind === 'transcript' ? 'Transcribe accurately. Return only what was spoken in transcript.'
-      : 'Extract explicit assignments, quantities, owners and deadlines into a concise, actionable task document.',
+      : 'Summarize the meeting decisions and extract explicit assignments, quantities, owners and deadlines into details. Clearly mark missing owners or deadlines. Never invent a commitment.',
     source
   ].join('\n')}];
   if (audio) {
@@ -163,7 +182,8 @@ router.post('/calls', authorizeAssistant, run(async (req, res) => {
 
 router.get('/calls/history', authorizeAssistant, run(async (req, res) => {
   const { rows } = await pool.query(
-    "SELECT id, caller_id, caller_name, callee_id, callee_name, state, caller_consent, callee_consent, created_at " +
+    "SELECT id, caller_id, caller_name, callee_id, callee_name, state, caller_consent, callee_consent, created_at, " +
+    "task_draft IS NOT NULL AS draft_ready, (caller_transcript IS NOT NULL AND callee_transcript IS NOT NULL) AS transcripts_ready " +
     "FROM workspace_calls WHERE (caller_id = $1 OR callee_id = $1) AND state = 'ended' " +
     "AND created_at > now() - interval '30 days' ORDER BY id DESC LIMIT 30", [req.user.id]);
   res.json({ calls: rows });
@@ -176,7 +196,7 @@ router.get('/calls/:id', authorizeAssistant, run(async (req, res) => {
   const { rows: signals } = await pool.query(
     'SELECT id, kind, payload FROM workspace_call_signals WHERE call_id = $1 AND sender_id <> $2 AND id > $3 ORDER BY id LIMIT 100',
     [call.id, req.user.id, cursor]);
-  const { caller_transcript, callee_transcript, ...metadata } = call;
+  const { caller_transcript, callee_transcript, task_draft, ...metadata } = call;
   res.json({ call: metadata, signals });
 }));
 
@@ -211,29 +231,46 @@ router.post('/calls/:id/signals', authorizeAssistant, run(async (req, res) => {
   res.status(201).json({ ok: true });
 }));
 
+async function prepareCallDraft(call) {
+  if (call.task_draft) return call.task_draft;
+  if (!call.caller_consent || !call.callee_consent || !call.caller_transcript || !call.callee_transcript) {
+    throw fail(409, 'Тапсырма жобасы екі тараптың жазбасы өңделген соң дайын болады.');
+  }
+  const source = call.caller_name + ':\n' + call.caller_transcript + '\n' + call.callee_name + ':\n' + call.callee_transcript;
+  const draft = await aiDraft('task', source);
+  if (!draft.title || !draft.details) throw fail(422, 'Жазбадан тапсырма жобасы анықталмады.');
+  const { rows: [saved] } = await pool.query(
+    'UPDATE workspace_calls SET task_draft = COALESCE(task_draft, $2::jsonb) WHERE id = $1 RETURNING task_draft',
+    [call.id, JSON.stringify(draft)]);
+  return saved.task_draft;
+}
+
 router.post('/calls/:id/transcript', authorizeAssistant, run(async (req, res) => {
   const call = await callFor(req.params.id, req.user);
   if (call.state !== 'ended' || !call.caller_consent || !call.callee_consent) {
     throw fail(403, 'Жазба өңдеуге екі тараптың келісімі қажет.');
   }
+  const column = call.caller_id === req.user.id ? 'caller_transcript' : 'callee_transcript';
+  if (call[column]) return res.json({ ok: true });
   const result = await aiDraft('transcript', '', req.body.audio);
   const transcript = text(result.transcript, 8000);
   if (!transcript) throw fail(422, 'Аудиодағы сөз анықталмады.');
-  if (call.caller_id === req.user.id) {
-    await pool.query('UPDATE workspace_calls SET caller_transcript = $2 WHERE id = $1', [call.id, transcript]);
-  } else {
-    await pool.query('UPDATE workspace_calls SET callee_transcript = $2 WHERE id = $1', [call.id, transcript]);
+  const { rows: [updated] } = await pool.query(
+    `UPDATE workspace_calls SET ${column} = $2 WHERE id = $1 AND ${column} IS NULL RETURNING *`,
+    [call.id, transcript]);
+  if (updated?.caller_transcript && updated.callee_transcript) {
+    try {
+      await prepareCallDraft(updated);
+    } catch (error) {
+      console.error('Call draft was not saved:', error.name);
+    }
   }
   res.json({ ok: true });
 }));
 
 router.post('/calls/:id/draft', authorizeAssistant, run(async (req, res) => {
   const call = await callFor(req.params.id, req.user);
-  if (!call.caller_consent || !call.callee_consent || !call.caller_transcript || !call.callee_transcript) {
-    throw fail(409, 'Тапсырма жобасын жасау үшін екі тараптың мәтіні дайын болуы керек.');
-  }
-  const source = call.caller_name + ':\n' + call.caller_transcript + '\n' + call.callee_name + ':\n' + call.callee_transcript;
-  res.json({ draft: await aiDraft('task', source) });
+  res.json({ draft: await prepareCallDraft(call) });
 }));
 
 export default router;

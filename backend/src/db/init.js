@@ -315,6 +315,7 @@ export const initializeDatabase = async () => {
         title TEXT NOT NULL, location TEXT NOT NULL DEFAULT '', starts_at TIMESTAMPTZ NOT NULL
       );
       CREATE INDEX IF NOT EXISTS event_user_idx ON workspace_events (user_id, starts_at);
+      ALTER TABLE workspace_events ADD COLUMN IF NOT EXISTS reminder_dismissed_at TIMESTAMPTZ;
       CREATE TABLE IF NOT EXISTS workspace_calls (
         id SERIAL PRIMARY KEY,
         caller_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -325,6 +326,7 @@ export const initializeDatabase = async () => {
         caller_transcript TEXT, callee_transcript TEXT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now()
       );
+      ALTER TABLE workspace_calls ADD COLUMN IF NOT EXISTS task_draft JSONB;
       CREATE TABLE IF NOT EXISTS workspace_call_signals (
         id SERIAL PRIMARY KEY, call_id INTEGER NOT NULL REFERENCES workspace_calls(id) ON DELETE CASCADE,
         sender_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

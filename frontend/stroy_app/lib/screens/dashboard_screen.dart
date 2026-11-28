@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 import '../core/api.dart';
+import '../core/workspace.dart';
 import '../providers/auth_provider.dart';
 import '../providers/theme_provider.dart';
 import '../core/translations.dart';
@@ -87,7 +88,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   Widget build(BuildContext context) {
     final account = context.watch<AuthProvider>().user;
     final role = account?['role'];
-    final canUseAi = role == 'general_director' || (role == 'director' && account?['ai_enabled'] == true);
+    final canUseAi = canUseExecutiveAssistant(account);
     final themeProvider = context.watch<ThemeProvider>();
     final isDark = themeProvider.themeMode == ThemeMode.dark;
     final textColor = isDark ? Colors.white : const Color(0xFF0F172A);
@@ -283,6 +284,21 @@ class _DashboardScreenState extends State<DashboardScreen>
                             fontSize: 18,
                             fontWeight: FontWeight.bold)),
                     const SizedBox(height: 16),
+
+                    if (canUseAi || role == 'admin') ...[
+                      _buildActionCard(
+                        icon: Icons.auto_awesome_outlined,
+                        title: canUseAi ? 'Басшы көмекшісі' : 'Басшы көмекшісіне рұқсат',
+                        subtitle: canUseAi
+                            ? 'Кездесулер, қоңыраулар және PDF тапсырмалар'
+                            : 'Гендиректор мен директорлардың рөлін баптау',
+                        isDark: isDark,
+                        textColor: textColor,
+                        onTap: () => context.go(canUseAi ? '/workspace' : '/users'),
+                        gradient: const [Color(0xFF45499A), Color(0xFF303471)],
+                      ),
+                      const SizedBox(height: 12),
+                    ],
 
                     if (['storekeeper', 'admin', 'director', 'general_director'].contains(role)) ...[
                       _buildActionCard(
