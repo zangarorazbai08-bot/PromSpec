@@ -10,6 +10,8 @@ services:
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:
+      - key: DEMO_HOUSING
+        value: 'true'
       - key: ADMIN_EMAIL
         value: admin@stroyapp.local
       - key: ADMIN_PASSWORD

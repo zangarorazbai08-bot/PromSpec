@@ -9,6 +9,7 @@ import '../providers/auth_provider.dart';
 import '../providers/theme_provider.dart';
 import '../core/translations.dart';
 import '../widgets/notifications_modal.dart';
+import 'agenda_conversation_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -251,6 +252,16 @@ class _DashboardScreenState extends State<DashboardScreen>
                         },
                         gradient: const [Color(0xFF175B53), Color(0xFF103C3A)],
                       ),
+                      if (canUseAi) ...[
+                        const SizedBox(height: 10),
+                        SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
+                          onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(
+                            builder: (_) => const AgendaConversationScreen(),
+                          )),
+                          icon: const Icon(Icons.graphic_eq_rounded),
+                          label: const Text('AI-мен сөйлесу'),
+                        )),
+                      ],
                       const SizedBox(height: 16),
                     ],
                     // ── Active Requests Card ──────────────────────────────────

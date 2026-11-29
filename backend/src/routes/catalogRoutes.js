@@ -9,9 +9,25 @@ const text = (value, limit = 160) => typeof value === 'string' ? value.trim().sl
 const invalid = message => Object.assign(new Error(message), { status: 400 });
 router.use(protect);
 
-router.get('/listings', asyncHandler(async (_req, res) => {
-  const { rows } = await pool.query("SELECT * FROM housing_listings WHERE published ORDER BY id DESC");
+router.get('/listings', asyncHandler(async (req, res) => {
+  const { rows } = await pool.query(`SELECT h.*, s.listing_id IS NOT NULL AS saved
+    FROM housing_listings h LEFT JOIN housing_shortlist s ON s.listing_id=h.id AND s.user_id=$1
+    WHERE h.published ORDER BY (h.demo_key IS NOT NULL), h.id DESC`, [req.user.id]);
   res.json({ listings: rows });
+}));
+
+router.put('/shortlist/:id', authorize('client'), asyncHandler(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1 || id > 2147483647 || typeof req.body.saved !== 'boolean') throw invalid('Таңдаулы пәтерді тексеріңіз.');
+  if (req.body.saved) {
+    const { rowCount } = await pool.query(`INSERT INTO housing_shortlist(user_id, listing_id)
+      SELECT $1,id FROM housing_listings WHERE id=$2 AND published ON CONFLICT DO NOTHING`, [req.user.id, id]);
+    if (!rowCount) {
+      const { rowCount: exists } = await pool.query('SELECT 1 FROM housing_listings WHERE id=$1 AND published', [id]);
+      if (!exists) return res.status(404).json({ message: 'Пәтер табылмады.' });
+    }
+  } else await pool.query('DELETE FROM housing_shortlist WHERE user_id=$1 AND listing_id=$2', [req.user.id, id]);
+  res.json({ saved: req.body.saved });
 }));
 
 router.get('/manage', staff, asyncHandler(async (_req, res) => {

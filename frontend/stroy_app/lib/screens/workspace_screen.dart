@@ -12,6 +12,7 @@ import '../core/workspace.dart';
 import '../providers/auth_provider.dart';
 import 'workspace_call_screen.dart';
 import 'executive_meeting_screen.dart';
+import 'agenda_conversation_screen.dart';
 
 class WorkspaceScreen extends StatefulWidget {
   const WorkspaceScreen({super.key, this.openAgenda = false, this.openCalls = false});
@@ -513,6 +514,11 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               Card(child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Column(children: [
+                  ListTile(leading: const Icon(Icons.graphic_eq_rounded), title: const Text('AI-ға қоңырау шалу'), subtitle: const Text('Қазақша сөйлесіп, істі дауыспен жоспарлау'), trailing: const Icon(Icons.chevron_right), onTap: () async {
+                    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => const AgendaConversationScreen()));
+                    if (mounted) await _load();
+                  }),
+                  const Divider(indent: 56, endIndent: 16, height: 1),
                   ListTile(leading: const Icon(Icons.alarm_outlined), title: const Text('Еске салу қоңырауын жоспарлау'), trailing: const Icon(Icons.chevron_right), onTap: () => _composer(true)),
                   const Divider(indent: 56, endIndent: 16, height: 1),
                   ListTile(leading: const Icon(Icons.call_outlined), title: const Text('Директорға қоңырау шалу'), trailing: const Icon(Icons.chevron_right), onTap: _newCall),
@@ -900,7 +906,7 @@ class _WorkspaceComposerState extends State<WorkspaceComposer> {
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.alarm_outlined),
           title: const Text('Маған қоңырау шалатын уақыт'),
-          subtitle: Text(_reminderAt == null ? 'Әдетте жоспардан 15 минут бұрын' : '${workspaceDate(_reminderAt!.toIso8601String())} (UTC+5)'),
+          subtitle: Text(_reminderAt == null ? 'Жоспарланған істің дәл уақытында' : '${workspaceDate(_reminderAt!.toIso8601String())} (UTC+5)'),
           onTap: _busy ? null : () => _pickTime(reminder: true),
           trailing: _reminderAt == null ? null : IconButton(tooltip: 'Арнайы уақытты тазарту', onPressed: _busy ? null : () => setState(() => _reminderAt = null), icon: const Icon(Icons.close)),
         ),

@@ -23,6 +23,7 @@ class ResidentialComplex {
   final String imageUrl;
   final String description;
   final String floorplanUrl;
+  final bool demo;
 
   const ResidentialComplex({
     required this.id,
@@ -38,6 +39,7 @@ class ResidentialComplex {
     required this.imageUrl,
     required this.description,
     required this.floorplanUrl,
+    this.demo = false,
   });
 }
 
@@ -128,6 +130,9 @@ class _ClientPortalScreenState extends State<ClientPortalScreen> {
   int _currentTab = 0; // 0: Complexes, 1: Facades, 2: Calculator, 3: Contact, 4: Profile
 
   var _complexes = <ResidentialComplex>[];
+  var _savedIds = <int>{};
+  final _updatingSaved = <int>{};
+  bool _onlySaved = false;
   String? _catalogError;
   bool _loadingCatalog = true;
 
@@ -143,18 +148,35 @@ class _ClientPortalScreenState extends State<ClientPortalScreen> {
       final data = await Api.request('/catalog/listings');
       final list = (data['listings'] as List).cast<Map<String, dynamic>>();
       if (!mounted) return;
-      setState(() => _complexes = [for (final row in list) ResidentialComplex(
+      setState(() {
+        _savedIds = {for (final row in list) if (row['saved'] == true) row['id'] as int};
+        _complexes = [for (final row in list) ResidentialComplex(
         id: row['id'] as int, name: row['name'] as String, city: row['city'] as String,
         location: row['address'] as String, priceFrom: int.parse(row['price_from'].toString()),
         pricePerSqM: int.parse(row['price_per_m2'].toString()), completionYear: row['completion_year'] as int,
-        status: 'Сатылымда', rooms: (row['rooms'] as List).cast<int>(), features: const [],
+        status: row['demo_key'] == null ? 'Сатылымда' : 'Демо · үлгі баға', rooms: (row['rooms'] as List).cast<int>(), features: const [],
         imageUrl: row['image_url'] as String, description: row['description'] as String,
         floorplanUrl: row['floorplan_url'] as String,
-      )]);
+        demo: row['demo_key'] != null,
+      )]; });
     } catch (error) {
       if (mounted) setState(() => _catalogError = error.toString());
     } finally {
       if (mounted) setState(() => _loadingCatalog = false);
+    }
+  }
+
+  Future<void> _toggleSaved(int id) async {
+    if (_updatingSaved.contains(id)) return;
+    final saved = !_savedIds.contains(id);
+    setState(() => _updatingSaved.add(id));
+    try {
+      await Api.request('/catalog/shortlist/$id', method: 'PUT', body: {'saved': saved});
+      if (mounted) setState(() => saved ? _savedIds.add(id) : _savedIds.remove(id));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Таңдаулылар жаңартылмады. Қайта көріңіз.')));
+    } finally {
+      if (mounted) setState(() => _updatingSaved.remove(id));
     }
   }
 
@@ -415,12 +437,19 @@ class _ClientPortalScreenState extends State<ClientPortalScreen> {
       final matchesSearch = _searchQuery.isEmpty ||
           c.name.toLowerCase().contains(_searchQuery.toLowerCase()) ||
           c.location.toLowerCase().contains(_searchQuery.toLowerCase());
-      return matchesCity && matchesRoom && matchesSearch;
+      return matchesCity && matchesRoom && matchesSearch && (!_onlySaved || _savedIds.contains(c.id));
     }).toList();
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        Text('Пәтерлер', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800)),
+        const SizedBox(height: 12),
+        Align(alignment: Alignment.centerLeft, child: FilterChip(
+          avatar: const Icon(Icons.bookmark_border_rounded), label: Text('Таңдаулылар · ${_savedIds.length}'),
+          selected: _onlySaved, onSelected: (value) => setState(() => _onlySaved = value),
+        )),
+        const SizedBox(height: 12),
         // Search field
         TextField(
           onChanged: (val) => setState(() => _searchQuery = val),
@@ -491,7 +520,7 @@ class _ClientPortalScreenState extends State<ClientPortalScreen> {
         const SizedBox(height: 16),
 
         Text(
-          'Табылған кешендер: ${filtered.length}',
+          '${filtered.length} ұсыныс',
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w600,
@@ -514,7 +543,14 @@ class _ClientPortalScreenState extends State<ClientPortalScreen> {
             ),
           )
         else
-          ...filtered.map((complex) => _buildComplexCard(complex, cardColor, textColor, isDark)),
+          for (final complex in filtered) ...[
+            _buildComplexCard(complex, cardColor, textColor, isDark),
+            Align(alignment: Alignment.centerRight, child: TextButton.icon(
+              onPressed: _updatingSaved.contains(complex.id) ? null : () => _toggleSaved(complex.id),
+              icon: Icon(_savedIds.contains(complex.id) ? Icons.bookmark_rounded : Icons.bookmark_border_rounded),
+              label: Text(_savedIds.contains(complex.id) ? 'Таңдаулыда' : 'Сақтау'),
+            )),
+          ],
       ],
     );
   }
@@ -790,6 +826,7 @@ class _ClientPortalScreenState extends State<ClientPortalScreen> {
                       height: 220,
                       width: double.infinity,
                       fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => const SizedBox(height: 220, child: Center(child: Icon(Icons.apartment_outlined))),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -842,7 +879,7 @@ class _ClientPortalScreenState extends State<ClientPortalScreen> {
                       errorBuilder: (_, _, _) => const Text('Пәтер жоспары жүктелмеді.')),
                   ],
                   const SizedBox(height: 24),
-                  SizedBox(
+                  if (!c.demo) SizedBox(
                     width: double.infinity,
                     height: 52,
                     child: ElevatedButton.icon(
@@ -851,7 +888,7 @@ class _ClientPortalScreenState extends State<ClientPortalScreen> {
                         _showOrderConsultationDialog(c.name);
                       },
                       icon: const Icon(Icons.phone_in_talk_rounded),
-                      label: const Text('Менеджермен байланысу / Өтініш беру'),
+                      label: const Text('Пәтерді көруге өтініш беру'),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF8B5CF6),
                         foregroundColor: Colors.white,

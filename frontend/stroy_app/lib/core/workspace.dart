@@ -68,32 +68,58 @@ Future<String?> pickAudio() async {
 
 class AgendaNotifications {
   static final _plugin = FlutterLocalNotificationsPlugin();
+  static const _androidCalls = MethodChannel('stroy/reminder_calls');
   static Future<bool?>? _initialized;
+  static final pendingAnswer = ValueNotifier<int?>(null);
+
+  static bool get supported => !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS);
+
+  static void _answered(NotificationResponse? response) {
+    final payload = response?.payload;
+    if (payload == null || !payload.startsWith('agenda:')) return;
+    pendingAnswer.value = int.tryParse(payload.substring(7));
+  }
+
+  static Future<bool?> _initialize() => _initialized ??= _plugin.initialize(
+    settings: const InitializationSettings(
+      android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+      iOS: DarwinInitializationSettings(requestAlertPermission: false, requestBadgePermission: false, requestSoundPermission: false),
+    ),
+    onDidReceiveNotificationResponse: _answered,
+  );
+
+  static Future<void> restoreLaunch() async {
+    if (!supported) return;
+    await _initialize();
+    final details = await _plugin.getNotificationAppLaunchDetails();
+    if (details?.didNotificationLaunchApp == true) _answered(details?.notificationResponse);
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      _androidCalls.setMethodCallHandler((call) async {
+        if (call.method == 'answer') pendingAnswer.value = call.arguments as int?;
+      });
+      pendingAnswer.value = await _androidCalls.invokeMethod<int>('pendingAnswer') ?? pendingAnswer.value;
+    }
+  }
 
   static Future<void> cancelAll() async {
-    if (_initialized == null) return;
+    pendingAnswer.value = null;
+    if (!supported) return;
+    await _initialize();
     await _plugin.cancelAll();
+    if (defaultTargetPlatform == TargetPlatform.android) await _androidCalls.invokeMethod<void>('cancelAll');
+  }
+
+  static Future<bool> handlesReminder(int id) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+    try { return await _androidCalls.invokeMethod<bool>('isScheduled', id) ?? false; }
+    catch (_) { return false; }
   }
 
   static Future<bool> schedule(Map<String, dynamic> event) async {
-    if (kIsWeb ||
-        ![
-          TargetPlatform.android,
-          TargetPlatform.iOS,
-        ].contains(defaultTargetPlatform)) {
-      return false;
-    }
-    _initialized ??= _plugin.initialize(
-      settings: const InitializationSettings(
-        android: AndroidInitializationSettings('@mipmap/ic_launcher'),
-        iOS: DarwinInitializationSettings(
-          requestAlertPermission: false,
-          requestBadgePermission: false,
-          requestSoundPermission: false,
-        ),
-      ),
-    );
-    await _initialized;
+    if (!supported) return false;
+    await _initialize();
+    final android = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
     final allowed = defaultTargetPlatform == TargetPlatform.android
         ? await _plugin
               .resolvePlatformSpecificImplementation<
@@ -106,33 +132,28 @@ class AgendaNotifications {
               >()
               ?.requestPermissions(alert: true, sound: true);
     if (allowed == false) return false;
+    if (android != null) {
+      if (await android.requestExactAlarmsPermission() != true) return false;
+      await android.requestFullScreenIntentPermission();
+    }
     final eventTime = DateTime.parse(event['starts_at'] as String).toUtc();
-    final before = eventTime.subtract(const Duration(minutes: 15));
     final exact = DateTime.tryParse('${event['reminder_at']}')?.toUtc();
-    final time = exact ?? (before.isAfter(DateTime.now().toUtc()) ? before : eventTime);
+    final time = exact ?? eventTime;
     if (!time.isAfter(DateTime.now().toUtc())) return false;
+    if (android != null) {
+      await _androidCalls.invokeMethod<void>('schedule', {'id': event['id'], 'at': time.millisecondsSinceEpoch});
+      return true;
+    }
     await _plugin.zonedSchedule(
       id: event['id'] as int,
       title: 'Stroy APP · Кездесу туралы қоңырау',
-      body: [
-        event['title'] as String,
-        if ((event['location'] as String?)?.isNotEmpty == true)
-          event['location'] as String,
-      ].join(' · '),
+      body: 'Еске салуды тыңдау үшін жауап беріңіз.',
+      payload: 'agenda:${event['id']}',
       scheduledDate: tz.TZDateTime.from(time, tz.UTC),
       notificationDetails: const NotificationDetails(
-        android: AndroidNotificationDetails(
-          'stroy_agenda_calls',
-          'Кездесу туралы қоңыраулар',
-          importance: Importance.max,
-          priority: Priority.high,
-          category: AndroidNotificationCategory.call,
-          sound: UriAndroidNotificationSound('content://settings/system/ringtone'),
-          audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
-        ),
         iOS: DarwinNotificationDetails(),
       ),
-      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
     );
     return true;
   }

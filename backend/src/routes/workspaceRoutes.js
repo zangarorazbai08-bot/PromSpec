@@ -97,11 +97,10 @@ router.post('/agenda', authorizeAssistant, run(async (req, res) => {
 
 router.get('/agenda/reminder', authorizeAssistant, run(async (req, res) => {
   const { rows: [event] } = await pool.query(
-    `SELECT id, title, location, starts_at FROM workspace_events
+    `SELECT id, title, location, starts_at, COALESCE(reminder_at, starts_at) AS reminder_at FROM workspace_events
      WHERE user_id = $1 AND reminder_dismissed_at IS NULL
-       AND (reminder_at BETWEEN now() - interval '5 minutes' AND now()
-            OR reminder_at IS NULL AND starts_at BETWEEN now() - interval '5 minutes' AND now() + interval '15 minutes')
-     ORDER BY starts_at LIMIT 1`, [req.user.id]);
+       AND COALESCE(reminder_at, starts_at) BETWEEN now() - interval '2 minutes' AND now()
+     ORDER BY COALESCE(reminder_at, starts_at) LIMIT 1`, [req.user.id]);
   res.json({ event: event ?? null });
 }));
 
@@ -125,7 +124,8 @@ async function aiDraft(kind, source, audio) {
     'Return JSON keys title, details, location, starts_at, due_at and transcript. Use Kazakh for the draft and retain the actual spoken language in the transcript.',
     'Leave dates null if uncertain. Use ISO 8601 with offset; interpret unspecified time zones in UTC+05:00 (Kazakhstan).',
     'Now in UTC: ' + new Date().toISOString() + '.',
-    kind === 'agenda' ? 'Extract a meeting, site visit or reminder with time and place.'
+    kind === 'conversation' ? 'Reply to the most recent turn in concise, natural, standard Kazakh, using the past turns only as context. Put the answer in details. If the person explicitly asks to schedule a reminder and states an unambiguous future time, return title, location and starts_at for a proposed reminder too. Say it is a proposal that the user can confirm. Ask for the missing date or time if ambiguous. Never claim a change has already been saved.'
+      : kind === 'agenda' ? 'Extract a meeting, site visit or reminder with time and place.'
       : kind === 'transcript' ? 'Transcribe accurately. Return only what was spoken in transcript.'
       : kind === 'meeting' ? 'Return {"assignments":[{"recipient_id":123,"title":"...","details":"...","due_at":null}]}. Extract only assignments made or explicitly confirmed by the meeting host. Use the numeric director IDs supplied. Merge each director’s tasks into one document. Apply explicit group-wide tasks to all participating directors. Omit directors without a task. Never invent instructions.'
       : kind === 'delegation' ? 'Extract only explicit tasks that the first speaker gave to the second speaker. Combine those tasks in details. If no explicit task was given, return empty title and details. Do not treat the second speaker’s suggestions as instructions.'
@@ -166,6 +166,59 @@ async function aiDraft(kind, source, audio) {
 
 router.post('/draft', authorizeAssistant, run(async (req, res) => {
   res.json({ draft: await aiDraft(req.body.kind, text(req.body.source, 12000), req.body.audio) });
+}));
+
+router.get('/agenda/:id', authorizeAssistant, run(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1 || id > 2147483647) throw fail(400, 'Кездесу нөмірі жарамсыз.');
+  const { rows: [event] } = await pool.query('SELECT * FROM workspace_events WHERE id=$1 AND user_id=$2', [id, req.user.id]);
+  if (!event) throw fail(404, 'Жоспар табылмады.');
+  res.json({ event });
+}));
+
+router.post('/voice', authorizeAssistant, run(async (req, res) => {
+  const message = text(req.body.message, 2000);
+  if (!message) throw fail(400, 'Айтқыңыз келгенді енгізіңіз.');
+  const history = Array.isArray(req.body.history) ? req.body.history.slice(-10) : [];
+  const context = history.map(turn => ({
+    role: turn?.role === 'assistant' ? 'assistant' : 'user',
+    message: text(turn?.message, 600),
+  }));
+  const eventId = Number(req.body.event_id);
+  let reminder = null;
+  if (Number.isInteger(eventId) && eventId > 0 && eventId <= 2147483647) {
+    const { rows } = await pool.query('SELECT title,location,starts_at FROM workspace_events WHERE id=$1 AND user_id=$2', [eventId, req.user.id]);
+    reminder = rows[0] ?? null;
+  }
+  res.json({ reply: await aiDraft('conversation', JSON.stringify({ reminder, context, message })) });
+}));
+
+const speechRequests = new Map();
+router.post('/voice/speech', authorizeAssistant, run(async (req, res) => {
+  const message = text(req.body.message, 600);
+  if (!message) throw fail(400, 'Дыбысталатын мәтін бос.');
+  if (!env.geminiApiKey || env.geminiApiKey.startsWith('replace')) throw fail(503, 'Қазақша дауыс бапталмаған.');
+  const now = Date.now();
+  for (const [id, times] of speechRequests) if (times.at(-1) <= now - 60000) speechRequests.delete(id);
+  const times = (speechRequests.get(req.user.id) ?? []).filter(time => time > now - 60000);
+  if (times.length >= 8) throw fail(429, 'Қазақша дауысты бір минуттан кейін қайталаңыз.');
+  speechRequests.set(req.user.id, [...times, now]);
+  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+    method: 'POST', signal: AbortSignal.timeout(20000),
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.geminiApiKey },
+    body: JSON.stringify({ model: 'gemini-3.8-flash-lite-tts', store: false,
+      input: [{ type: 'user_input', content: [{ type: 'text', text: message,
+        annotations: [{ type: 'speech_metadata', style: 'Speak the supplied text in standard Kazakh with natural native Kazakh pronunciation and a clear conversational pace.' }],
+      }] }],
+      response_format: { type: 'audio' }, generation_config: { speech_config: [{ voice: 'Orus' }] },
+    }),
+  });
+  if (!response.ok) throw fail(502, 'Қазақша дауыс сервисі уақытша қолжетімсіз.');
+  const result = await response.json();
+  const audio = result.steps?.filter(step => step.type === 'model_output')
+    .flatMap(step => step.content ?? []).findLast(part => part.type === 'audio' && part.data);
+  if (!audio?.data) throw fail(502, 'Қазақша дыбыс қайтарылмады.');
+  res.set('Cache-Control', 'no-store').json({ audio: audio.data });
 }));
 
 async function callFor(id, user) {

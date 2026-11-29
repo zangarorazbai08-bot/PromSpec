@@ -1,6 +1,7 @@
 import pool from './pool.js';
 import env from '../config/env.js';
 import { hashPassword } from '../utils/password.js';
+import { seedDemoHousing } from './demoHousing.js';
 
 const demoProjects = [
   { name: 'Тұрғын үй кешені "Асыл Арман", А блок', location: 'Алматы қ., Абай даңғылы' },
@@ -293,6 +294,13 @@ export const initializeDatabase = async () => {
         id SERIAL PRIMARY KEY, client_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
         name TEXT NOT NULL, phone TEXT NOT NULL, topic TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
       );
+      ALTER TABLE housing_listings ADD COLUMN IF NOT EXISTS demo_key TEXT;
+      CREATE UNIQUE INDEX IF NOT EXISTS housing_listings_demo_key ON housing_listings(demo_key);
+      CREATE TABLE IF NOT EXISTS housing_shortlist (
+        user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+        listing_id INTEGER REFERENCES housing_listings(id) ON DELETE CASCADE,
+        PRIMARY KEY (user_id, listing_id)
+      );
       CREATE TABLE IF NOT EXISTS workspace_tasks (
         id SERIAL PRIMARY KEY, author_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
         assignee_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -417,6 +425,7 @@ export const initializeDatabase = async () => {
         AND NOT EXISTS (SELECT 1 FROM material_dispatches d WHERE d.request_id = r.id);
     `);
 
+    if (process.env.DEMO_HOUSING === 'true') await seedDemoHousing(client);
     await client.query('COMMIT');
     console.log('✓ Мәліметтер базасы сәтті іске қосылды (деректер сақталды)');
   } catch (error) {

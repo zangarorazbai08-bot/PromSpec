@@ -94,7 +94,7 @@ class _CatalogAdminState extends State<CatalogAdminScreen> {
                 value: item['published'] == true,
                 title: Text('${item['name']}'),
                 subtitle: Text(
-                  '${item['city']} · ${item['published'] == true ? 'Жарияланған' : 'Жоба'}',
+                  '${item['city']} · ${item['demo_key'] == null ? '' : 'Демо · '}${item['price_from']} ₸ · ${item['published'] == true ? 'Жарияланған' : 'Жоба'}',
                 ),
                 onChanged: _busy ? null : (value) => _publish(item, value),
               ),

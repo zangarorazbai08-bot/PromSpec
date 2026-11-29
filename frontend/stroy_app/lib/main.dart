@@ -19,7 +19,10 @@ import 'screens/welcome_screen.dart';
 import 'screens/lock_screen.dart';
 import 'screens/client_portal_screen.dart';
 import 'screens/workspace_screen.dart';
-void main() {
+import 'core/workspace.dart';
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try { await AgendaNotifications.restoreLaunch(); } catch (_) {}
   runApp(
     MultiProvider(
       providers: [

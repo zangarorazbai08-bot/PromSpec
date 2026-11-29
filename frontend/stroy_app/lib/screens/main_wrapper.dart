@@ -5,8 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
-import '../core/agenda_voice_stub.dart'
-    if (dart.library.js_interop) '../core/agenda_voice_web.dart';
 import '../core/translations.dart';
 import '../core/warehouse_fields.dart';
 import '../core/workspace.dart';
@@ -14,6 +12,7 @@ import '../providers/auth_provider.dart';
 import 'warehouse_receipt_screen.dart';
 import 'workspace_call_screen.dart';
 import 'executive_meeting_screen.dart';
+import 'agenda_conversation_screen.dart';
 
 class MainWrapper extends StatefulWidget {
   const MainWrapper({super.key, required this.child});
@@ -36,16 +35,22 @@ class _MainWrapperState extends State<MainWrapper> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    AgendaNotifications.pendingAnswer.addListener(_answerReminder);
     _timer = Timer.periodic(const Duration(seconds: 4), (_) => _poll());
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _poll();
+      if (mounted) { _answerReminder(); _poll(); }
     });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _foreground = state == AppLifecycleState.resumed;
-    if (_foreground) _poll();
+    if (_foreground) { _answerReminder(); _poll(); }
+  }
+
+  void _answerReminder() {
+    if (!mounted || !_foreground || _polling) return;
+    unawaited(_poll());
   }
 
   Future<void> _poll() async {
@@ -55,6 +60,15 @@ class _MainWrapperState extends State<MainWrapper> with WidgetsBindingObserver {
     if (account == null || auth.isLocked || account['role'] == 'client') return;
     _polling = true;
     try {
+      final reminderId = AgendaNotifications.pendingAnswer.value;
+      if (reminderId != null && canUseExecutiveAssistant(account)) {
+        AgendaNotifications.pendingAnswer.value = null;
+        final response = await WorkspaceApi.get('agenda/$reminderId');
+        if (!mounted || auth.isLocked || auth.user?['id'] != account['id']) return;
+        await WorkspaceApi.patch('agenda/$reminderId/reminder', {});
+        if (mounted) await _openReminderConversation(Map<String, dynamic>.from(response['event'] as Map));
+        return;
+      }
       if (_lastTaskCheck == null ||
           DateTime.now().difference(_lastTaskCheck!) >
               const Duration(seconds: 12)) {
@@ -205,6 +219,8 @@ class _MainWrapperState extends State<MainWrapper> with WidgetsBindingObserver {
         auth.user?['id'] != account['id']) {
       return;
     }
+    if (await AgendaNotifications.handlesReminder(event['id'] as int)) return;
+    if (!mounted || !_foreground || auth.user?['id'] != account['id']) return;
     final location = event['location'] as String;
     final time = workspaceDate(event['starts_at']);
     unawaited(SystemSound.play(SystemSoundType.alert).catchError((Object _) {}));
@@ -226,10 +242,6 @@ class _MainWrapperState extends State<MainWrapper> with WidgetsBindingObserver {
           ),
           FilledButton.icon(
             onPressed: () {
-              speakAgendaReminder([
-                'Кездесуді еске саламын. ${event['title']}. Уақыты $time.',
-                if (location.isNotEmpty) 'Мекенжайы $location.',
-              ].join(' '));
               Navigator.pop(dialogContext, true);
             },
             icon: const Icon(Icons.call),
@@ -241,14 +253,20 @@ class _MainWrapperState extends State<MainWrapper> with WidgetsBindingObserver {
     if (openAgenda == null || !mounted || auth.user?['id'] != account['id']) return;
     await WorkspaceApi.patch('agenda/${event['id']}/reminder', {});
     if (openAgenda && mounted && !auth.isLocked && auth.user?['id'] == account['id']) {
-      context.go('/workspace?tab=agenda');
+      await _openReminderConversation(Map<String, dynamic>.from(event as Map));
     }
   }
+
+  Future<void> _openReminderConversation(Map<String, dynamic> event) =>
+      Navigator.of(context, rootNavigator: true).push<void>(MaterialPageRoute(
+        builder: (_) => AgendaConversationScreen(event: event),
+      ));
 
   @override
   void dispose() {
     _timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
+    AgendaNotifications.pendingAnswer.removeListener(_answerReminder);
     super.dispose();
   }
 
