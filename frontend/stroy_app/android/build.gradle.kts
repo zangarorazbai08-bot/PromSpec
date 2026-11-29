@@ -3,6 +3,9 @@ allprojects {
         google()
         mavenCentral()
     }
+    configurations.matching { it.name == "coreLibraryDesugaring" }.configureEach {
+        resolutionStrategy.force("com.android.tools:desugar_jdk_libs:2.1.5")
+    }
 }
 
 val newBuildDir: Directory =
