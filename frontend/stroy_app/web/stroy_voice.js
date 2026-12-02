@@ -54,3 +54,38 @@ window.stroyAppWebVoice = {
         }
       }
     };
+
+window.startStroyAgendaDictation = function(onText, onEnd) {
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) throw new Error('Speech recognition unavailable');
+
+  const recognition = new Recognition();
+  recognition.lang = 'kk-KZ';
+  recognition.continuous = false;
+  recognition.interimResults = false;
+  let transcript = '';
+  recognition.onresult = (event) => {
+    for (let index = event.results.length - 1; index >= 0; index--) {
+      const result = event.results[index];
+      const text = result[0]?.transcript.trim();
+      if (result.isFinal && text) {
+        transcript = text;
+        break;
+      }
+    }
+  };
+  recognition.onerror = (event) => finish(event.error);
+  recognition.onend = () => finish(null);
+
+  function finish(error) {
+    if (recognition.onend === null) return;
+    recognition.onresult = null;
+    recognition.onerror = null;
+    recognition.onend = null;
+    if (!error && transcript) onText(transcript);
+    onEnd(error);
+  }
+
+  recognition.start();
+  return recognition;
+};

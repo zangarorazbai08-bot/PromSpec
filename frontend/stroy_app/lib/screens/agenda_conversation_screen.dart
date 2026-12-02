@@ -6,7 +6,6 @@ import 'package:speech_to_text/speech_to_text.dart';
 
 import '../core/agenda_voice_stub.dart'
     if (dart.library.js_interop) '../core/agenda_voice_web.dart';
-import '../core/speech_recognition.dart';
 import '../core/warehouse_fields.dart';
 import '../core/workspace.dart';
 
@@ -29,6 +28,7 @@ class _AgendaConversationState extends State<AgendaConversationScreen> {
   String? _error;
   int _listenRun = 0;
   int _voiceRun = 0;
+  void Function({required bool cancel})? _endBrowserDictation;
 
   @override
   void initState() {
@@ -37,7 +37,7 @@ class _AgendaConversationState extends State<AgendaConversationScreen> {
       if (!mounted) return;
       final event = widget.event;
       if (event == null) {
-        unawaited(_listen());
+        if (!kIsWeb) unawaited(_listen());
       } else {
         final location = '${event['location'] ?? ''}';
         unawaited(
@@ -78,11 +78,39 @@ class _AgendaConversationState extends State<AgendaConversationScreen> {
   Future<void> _listen() async {
     if (_busy || _listening) return;
     _voiceRun++;
-    await stopAgendaVoice();
     final run = ++_listenRun;
     try {
+      if (kIsWeb) {
+        unawaited(stopAgendaVoice());
+        setState(() {
+          _listening = true;
+          _error = null;
+        });
+        String? transcript;
+        _endBrowserDictation = startAgendaDictation(
+          (text) => transcript = text,
+          (error) {
+            if (!mounted || run != _listenRun) return;
+            _endBrowserDictation = null;
+            setState(() {
+              _listening = false;
+              if (error == 'not-allowed' || error == 'service-not-allowed') {
+                _error = 'Chrome баптауынан микрофонға рұқсат беріңіз.';
+              } else if (transcript == null) {
+                _error = 'Сөзіңіз танылмады. Қайта айтып көріңіз.';
+              }
+            });
+            if (transcript case final text?) {
+              _input.text = text;
+              unawaited(_send());
+            }
+          },
+        );
+        return;
+      }
+      await stopAgendaVoice();
+      if (!mounted || run != _listenRun) return;
       final ready = await _speech.initialize(
-        options: speechRecognitionOptions,
         onStatus: (status) {
           if (mounted && (status == 'done' || status == 'notListening'))
             setState(() => _listening = false);
@@ -103,9 +131,6 @@ class _AgendaConversationState extends State<AgendaConversationScreen> {
       await _speech.listen(
         listenOptions: SpeechListenOptions(
           localeId: locale?.localeId ?? 'kk-KZ',
-          // On the web this also disables continuous recognition. One press
-          // of the microphone captures one message for the assistant.
-          partialResults: !kIsWeb,
         ),
         onResult: (result) {
           if (!mounted ||
@@ -120,7 +145,9 @@ class _AgendaConversationState extends State<AgendaConversationScreen> {
       if (mounted)
         setState(() {
           _listening = false;
-          _error = displayError(error);
+          _error = kIsWeb
+              ? 'Микрофон ашылмады. Хабарды мәтінмен де жіберуге болады.'
+              : displayError(error);
         });
     }
   }
@@ -136,7 +163,12 @@ class _AgendaConversationState extends State<AgendaConversationScreen> {
       _error = null;
       _proposal = null;
     });
-    if (_speech.isListening) await _speech.stop();
+    if (kIsWeb) {
+      _endBrowserDictation?.call(cancel: true);
+      _endBrowserDictation = null;
+    } else if (_speech.isListening) {
+      await _speech.stop();
+    }
     _input.clear();
     setState(() => _history.add({'role': 'user', 'message': message}));
     _bottom();
@@ -200,7 +232,12 @@ class _AgendaConversationState extends State<AgendaConversationScreen> {
 
   @override
   void dispose() {
-    unawaited(_speech.cancel());
+    _listenRun++;
+    if (kIsWeb) {
+      _endBrowserDictation?.call(cancel: true);
+    } else {
+      unawaited(_speech.cancel());
+    }
     unawaited(stopAgendaVoice());
     _input.dispose();
     _scroll.dispose();
@@ -241,7 +278,9 @@ class _AgendaConversationState extends State<AgendaConversationScreen> {
                                 ),
                                 const SizedBox(height: 20),
                                 Text(
-                                  'Айта беріңіз',
+                                  kIsWeb
+                                      ? 'Микрофонды басып сөйлеңіз'
+                                      : 'Айта беріңіз',
                                   style: theme.textTheme.headlineSmall
                                       ?.copyWith(fontWeight: FontWeight.w700),
                                 ),
@@ -325,7 +364,13 @@ class _AgendaConversationState extends State<AgendaConversationScreen> {
                         onPressed: _busy
                             ? null
                             : _listening
-                            ? () => _speech.stop()
+                            ? () {
+                                if (kIsWeb) {
+                                  _endBrowserDictation?.call(cancel: false);
+                                } else {
+                                  unawaited(_speech.stop());
+                                }
+                              }
                             : _listen,
                         icon: Icon(
                           _listening

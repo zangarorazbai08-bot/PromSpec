@@ -1,5 +1,30 @@
 import 'dart:js_interop';
 
+@JS('startStroyAgendaDictation')
+external _Recognition _startDictation(JSFunction onText, JSFunction onEnd);
+
+extension type _Recognition(JSObject _) implements JSObject {
+  external void stop();
+  external void abort();
+}
+
+void Function({required bool cancel}) startAgendaDictation(
+  void Function(String) onText,
+  void Function(String?) onEnd,
+) {
+  final recognition = _startDictation(
+    ((JSString text) => onText(text.toDart)).toJS,
+    ((JSString? error) => onEnd(error?.toDart)).toJS,
+  );
+  return ({required bool cancel}) {
+    if (cancel) {
+      recognition.abort();
+    } else {
+      recognition.stop();
+    }
+  };
+}
+
 @JS('SpeechSynthesisUtterance')
 extension type _Utterance._(JSObject _) implements JSObject {
   external factory _Utterance(String text);

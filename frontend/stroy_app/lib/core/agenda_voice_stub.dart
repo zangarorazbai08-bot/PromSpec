@@ -1,6 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+void Function({required bool cancel}) startAgendaDictation(
+  void Function(String) onText,
+  void Function(String?) onEnd,
+) => throw UnsupportedError('Browser speech recognition unavailable');
+
 const _channel = MethodChannel('stroy/reminder_calls');
 Future<bool> playAgendaAudio(String wav) async {
   if (defaultTargetPlatform != TargetPlatform.android) return false;
