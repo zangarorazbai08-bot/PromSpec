@@ -516,7 +516,9 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Column(children: [
                   ListTile(leading: const Icon(Icons.graphic_eq_rounded), title: const Text('AI-ға қоңырау шалу'), subtitle: const Text('Қазақша сөйлесіп, істі дауыспен жоспарлау'), trailing: const Icon(Icons.chevron_right), onTap: () async {
-                    await Navigator.of(context).push<void>(MaterialPageRoute(builder: (_) => const AgendaConversationScreen()));
+                    await Navigator.of(context, rootNavigator: true).push<void>(
+                      MaterialPageRoute(builder: (_) => const AgendaConversationScreen()),
+                    );
                     if (mounted) await _load();
                   }),
                   const Divider(indent: 56, endIndent: 16, height: 1),

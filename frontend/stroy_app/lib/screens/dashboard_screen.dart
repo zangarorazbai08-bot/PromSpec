@@ -255,9 +255,12 @@ class _DashboardScreenState extends State<DashboardScreen>
                       if (canUseAi) ...[
                         const SizedBox(height: 10),
                         SizedBox(width: double.infinity, child: FilledButton.tonalIcon(
-                          onPressed: () => Navigator.of(context).push<void>(MaterialPageRoute(
-                            builder: (_) => const AgendaConversationScreen(),
-                          )),
+                          onPressed: () =>
+                              Navigator.of(context, rootNavigator: true).push<void>(
+                                MaterialPageRoute(
+                                  builder: (_) => const AgendaConversationScreen(),
+                                ),
+                              ),
                           icon: const Icon(Icons.graphic_eq_rounded),
                           label: const Text('AI-мен сөйлесу'),
                         )),
