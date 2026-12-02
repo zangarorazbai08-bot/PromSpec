@@ -1,12 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
 import '../core/agenda_voice_stub.dart'
     if (dart.library.js_interop) '../core/agenda_voice_web.dart';
-import '../core/warehouse_fields.dart';
 import '../core/speech_recognition.dart';
+import '../core/warehouse_fields.dart';
 import '../core/workspace.dart';
 
 class AgendaConversationScreen extends StatefulWidget {
@@ -102,6 +103,9 @@ class _AgendaConversationState extends State<AgendaConversationScreen> {
       await _speech.listen(
         listenOptions: SpeechListenOptions(
           localeId: locale?.localeId ?? 'kk-KZ',
+          // On the web this also disables continuous recognition. One press
+          // of the microphone captures one message for the assistant.
+          partialResults: !kIsWeb,
         ),
         onResult: (result) {
           if (!mounted ||
