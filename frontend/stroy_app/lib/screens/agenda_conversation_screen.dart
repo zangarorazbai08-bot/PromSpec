@@ -6,6 +6,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 import '../core/agenda_voice_stub.dart'
     if (dart.library.js_interop) '../core/agenda_voice_web.dart';
 import '../core/warehouse_fields.dart';
+import '../core/speech_recognition.dart';
 import '../core/workspace.dart';
 
 class AgendaConversationScreen extends StatefulWidget {
@@ -80,6 +81,7 @@ class _AgendaConversationState extends State<AgendaConversationScreen> {
     final run = ++_listenRun;
     try {
       final ready = await _speech.initialize(
+        options: speechRecognitionOptions,
         onStatus: (status) {
           if (mounted && (status == 'done' || status == 'notListening'))
             setState(() => _listening = false);

@@ -8,6 +8,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 import 'warehouse_request_screens.dart';
 
 import '../core/warehouse_fields.dart';
+import '../core/speech_recognition.dart';
 import '../core/workspace.dart';
 import '../providers/auth_provider.dart';
 import 'workspace_call_screen.dart';
@@ -643,6 +644,7 @@ class _WorkspaceComposerState extends State<WorkspaceComposer> {
         return;
       }
       final available = await _speech.initialize(
+        options: speechRecognitionOptions,
         onStatus: (status) {
           if (mounted && (status == 'done' || status == 'notListening')) {
             setState(() => _listening = false);
